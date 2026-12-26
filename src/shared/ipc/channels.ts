@@ -250,5 +250,14 @@ export const CHANNELS: Record<IpcChannel, ChannelMeta> = {
   'storeExport:enable': { schema: s.enableStoreExportSchema, parentGated: true },
   'storeExport:copyList': { schema: s.copyShoppingListSchema },
   'storeExport:preparePreview': { schema: s.prepareCartPreviewSchema },
-  'storeExport:execute': { schema: s.executeCartExportSchema, parentGated: true }
+  'storeExport:execute': { schema: s.executeCartExportSchema, parentGated: true },
+
+  /** ===== WILLYS INTEGRATION ===== */
+  'willys:setCredentials': { schema: s.setWillysCredentialsSchema, parentGated: true },
+  'willys:clearCredentials': { schema: null, parentGated: true },
+  'willys:testLogin': { schema: null },
+  'willys:prepareCart': { schema: s.prepareWillysCartSchema },
+  'willys:addToCart': { schema: s.addToWillysCartSchema, parentGated: true },
+  'willys:getCart': { schema: null },
+  'willys:clearCart': { schema: null, parentGated: true }
 }

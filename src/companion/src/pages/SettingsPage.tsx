@@ -25,6 +25,7 @@ import { RewardsCard } from './settings/Rewards'
 import { CalendarsCard } from './settings/Calendars'
 import { CompanionCard, UpdatesCard, WeatherCard } from './settings/Household'
 import { MealPreferencesCard } from './settings/MealPreferences'
+import { WillysSettingsCard } from './settings/WillysSettings'
 
 /**
  * The kiosk's settings, from the sofa.
@@ -293,6 +294,8 @@ export function SettingsPage() {
       <MealPreferencesCard />
 
       <DealsCard />
+
+      <WillysSettingsCard />
 
       <Card>
         <SectionLabel>Screensaver</SectionLabel>

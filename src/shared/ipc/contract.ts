@@ -66,7 +66,10 @@ import type {
   GroupedShoppingList,
   StoreExportConfig,
   StoreCartPreview,
-  TaskItemDto
+  TaskItemDto,
+  WillysLoginTestResult,
+  WillysCartPreviewDto,
+  WillysAddToCartResult
 } from '../types'
 import type { ParsedReceipt } from '../groceries/receiptParse'
 
@@ -517,6 +520,34 @@ export type IpcContract = {
     req: { storeId: string; confirmed: boolean }
     res: { success: boolean; added: number; errors: string[] }
   }
+
+  /** ===== WILLYS INTEGRATION ===== */
+  /** Save Willys credentials (personnummer + password) */
+  'willys:setCredentials': {
+    req: { personnummer: string; password: string }
+    res: void
+  }
+  /** Clear Willys credentials */
+  'willys:clearCredentials': { req: void; res: void }
+  /** Test Willys login with saved credentials */
+  'willys:testLogin': { req: void; res: WillysLoginTestResult }
+  /** Search Willys products and prepare cart preview */
+  'willys:prepareCart': {
+    req: { ingredients: Array<{ name: string; quantity: number; unit: string | null }> }
+    res: WillysCartPreviewDto
+  }
+  /** Add selected items to Willys cart (requires confirmation) */
+  'willys:addToCart': {
+    req: { items: Array<{ productCode: string; quantity: number }>; confirmed: boolean }
+    res: WillysAddToCartResult
+  }
+  /** Get current Willys cart */
+  'willys:getCart': {
+    req: void
+    res: { totalPrice: string; totalItems: number; products: Array<{ code: string; name: string; quantity: number; totalPrice: string }> }
+  }
+  /** Clear Willys cart */
+  'willys:clearCart': { req: void; res: void }
 }
 
 export type IpcChannel = keyof IpcContract
@@ -565,7 +596,8 @@ export const ALLOWED_CHANNEL_PREFIXES = [
   'assistant:',
   'deals:',
   'mealPlanner:',
-  'storeExport:'
+  'storeExport:',
+  'willys:'
 ] as const
 
 /** Envelope used for every invoke result so errors cross the bridge cleanly. */

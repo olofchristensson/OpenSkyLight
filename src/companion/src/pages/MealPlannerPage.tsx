@@ -1,13 +1,16 @@
 import { useState } from 'react'
 import { DateTime } from 'luxon'
-import type { MealSlotKind, PlannedMealDto, WeeklyMealPlanDto } from '@shared/types'
+import { useQuery, useMutation } from '@tanstack/react-query'
+import type { MealSlotKind, PlannedMealDto, WeeklyMealPlanDto, WillysCartPreviewDto, StoreExportConfig } from '@shared/types'
 import {
   useMealPreferences,
   useMealPlannerMutations,
   useRecipes,
   useStoreExportMutations
 } from '../api/hooks'
+import { rpc } from '../api/client'
 import { Card, GhostButton, PrimaryButton, SectionLabel } from '../components/ui'
+import { WillysCartPreview } from '../components/WillysCartPreview'
 
 const SLOT_LABELS: Record<MealSlotKind, string> = {
   breakfast: 'Frukost',
@@ -104,6 +107,30 @@ export function MealPlannerPage() {
   const [approving, setApproving] = useState(false)
   const [swappingMeal, setSwappingMeal] = useState<string | null>(null)
   const [copiedFormat, setCopiedFormat] = useState<string | null>(null)
+  const [willysPreview, setWillysPreview] = useState<WillysCartPreviewDto | null>(null)
+  const [loadingWillys, setLoadingWillys] = useState(false)
+
+  const { data: storeConfigs } = useQuery({
+    queryKey: ['storeExportConfigs'],
+    queryFn: () => rpc('storeExport:getConfigs', undefined)
+  })
+
+  const willysConfig = storeConfigs?.find((c: StoreExportConfig) => c.storeId === 'willys')
+  const willysEnabled = willysConfig?.hasCredentials && willysConfig?.cartExportEnabled
+
+  const prepareWillysCart = useMutation({
+    mutationFn: async (ingredients: Array<{ name: string; quantity: number; unit: string | null }>) => {
+      setLoadingWillys(true)
+      return rpc('willys:prepareCart', { ingredients })
+    },
+    onSuccess: (preview) => {
+      setWillysPreview(preview)
+      setLoadingWillys(false)
+    },
+    onError: () => {
+      setLoadingWillys(false)
+    }
+  })
 
   const today = DateTime.now()
   const nextMonday = today.plus({ days: ((8 - today.weekday) % 7) || 7 })
@@ -170,6 +197,22 @@ export function MealPlannerPage() {
     await exportMutations.copyList.mutateAsync({ recipeIds, format })
     setCopiedFormat(format)
     setTimeout(() => setCopiedFormat(null), 2000)
+  }
+
+  const handlePrepareWillysCart = async () => {
+    if (!plan) return
+    const recipeIds = plan.meals.map((m) => m.recipeId)
+    const list = await mutations.aggregateList.mutateAsync(recipeIds)
+    if (list) {
+      const ingredients = list.items
+        .filter((i: { inPantry: boolean }) => !i.inPantry)
+        .map((i: { name: string; quantity: number; unit: string | null }) => ({
+          name: i.name,
+          quantity: i.quantity,
+          unit: i.unit
+        }))
+      prepareWillysCart.mutate(ingredients)
+    }
   }
 
   const noRecipes = recipes.length === 0
@@ -311,7 +354,63 @@ export function MealPlannerPage() {
               </GhostButton>
             </div>
           </Card>
+
+          {willysEnabled && (
+            <Card>
+              <div className="flex items-center gap-3 mb-3">
+                <div
+                  className="w-10 h-10 rounded-lg flex items-center justify-center text-white font-bold"
+                  style={{ backgroundColor: '#e3000b' }}
+                >
+                  W
+                </div>
+                <div>
+                  <SectionLabel>Lägg i Willys-varukorgen</SectionLabel>
+                  <p className="text-sm text-gray-500">
+                    Sök och lägg ingredienser direkt i din Willys-varukorg
+                  </p>
+                </div>
+              </div>
+              <PrimaryButton
+                onClick={handlePrepareWillysCart}
+                disabled={loadingWillys}
+              >
+                {loadingWillys ? 'Söker produkter...' : '🛒 Förbered Willys-varukorg'}
+              </PrimaryButton>
+            </Card>
+          )}
+
+          {!willysEnabled && willysConfig?.hasCredentials === false && (
+            <Card>
+              <div className="flex items-center gap-3">
+                <div
+                  className="w-10 h-10 rounded-lg flex items-center justify-center text-white font-bold opacity-50"
+                  style={{ backgroundColor: '#e3000b' }}
+                >
+                  W
+                </div>
+                <div>
+                  <SectionLabel>Willys-integration</SectionLabel>
+                  <p className="text-sm text-gray-500">
+                    Logga in med ditt Willys-konto i Inställningar för att lägga varor direkt i varukorgen.
+                  </p>
+                </div>
+              </div>
+            </Card>
+          )}
         </>
+      )}
+
+      {willysPreview && (
+        <div className="fixed inset-0 bg-black/50 flex items-center justify-center p-4 z-50">
+          <div className="max-w-2xl w-full max-h-[90vh] overflow-y-auto">
+            <WillysCartPreview
+              preview={willysPreview}
+              onClose={() => setWillysPreview(null)}
+              onSuccess={() => setWillysPreview(null)}
+            />
+          </div>
+        </div>
       )}
     </div>
   )

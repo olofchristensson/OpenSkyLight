@@ -632,6 +632,27 @@ export const executeCartExportSchema = z.object({
   confirmed: z.boolean()
 })
 
+export const setWillysCredentialsSchema = z.object({
+  personnummer: z.string().trim().min(10).max(13),
+  password: z.string().min(1).max(200)
+})
+
+export const prepareWillysCartSchema = z.object({
+  ingredients: z.array(z.object({
+    name: z.string().trim().min(1).max(200),
+    quantity: z.number().min(0).max(10000),
+    unit: z.string().trim().max(30).nullable()
+  })).min(1).max(100)
+})
+
+export const addToWillysCartSchema = z.object({
+  items: z.array(z.object({
+    productCode: z.string().trim().min(1).max(50),
+    quantity: z.number().int().min(1).max(100)
+  })).min(1).max(100),
+  confirmed: z.boolean()
+})
+
 export const approveMealPlanSchema = z.object({
   weekStart: isoDate,
   meals: z.array(z.object({

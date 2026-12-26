@@ -3,17 +3,29 @@
  *
  * Provides modular store-export functionality:
  * 1. Copyable/shareable structured shopping list grouped by aisle (works for every store)
- * 2. Optional pluggable CLI/adapter hooks for Willys/Coop/ICA (requires explicit configuration)
+ * 2. First-class Willys integration via native TypeScript API client
+ * 3. Optional pluggable adapters for Coop/ICA (future)
  *
- * Inspired by ErikHellman/food-shopping-agent.
+ * Based on ErikHellman/willys-agent for the Willys API.
  *
  * IMPORTANT: Cart export ALWAYS requires explicit manual confirmation before
  * sending anything to an external store cart — never auto-ordering.
  */
 import { clipboard, safeStorage } from 'electron'
 import type { SettingsService } from './settingsService'
-import type { GroupedShoppingList, StoreExportConfig, StoreCartPreview } from '@shared/types'
+import type {
+  GroupedShoppingList,
+  StoreExportConfig,
+  StoreCartPreview,
+  WillysCartPreviewDto,
+  WillysCartItemDto
+} from '@shared/types'
 import { AppError } from './errors'
+import {
+  WillysClient,
+  searchAndMatchProducts,
+  type WillysCart
+} from './willysClient'
 
 const STORE_CREDS_PREFIX = 'storeExport.'
 
@@ -36,17 +48,10 @@ function decryptSecret(b64: string): string {
   return safeStorage.decryptString(buf)
 }
 
-export interface StoreAdapter {
-  id: string
-  name: string
-  chainColor: string
-  searchProducts(query: string): Promise<{ code: string; name: string; price: string }[]>
-  addToCart(productCode: string, quantity: number): Promise<void>
-  clearCart(): Promise<void>
-}
-
 
 export function createStoreExportService(settings: SettingsService) {
+  let willysClient: WillysClient | null = null
+
   function getSecretValue(key: string): string | null {
     const encrypted = settings.getRaw(key)
     if (!encrypted) return null
@@ -70,25 +75,92 @@ export function createStoreExportService(settings: SettingsService) {
     return [
       {
         storeId: 'willys',
-        hasCredentials: !!getSecretValue(`${STORE_CREDS_PREFIX}willys.username`),
-        cartExportEnabled: settings.getRaw('storeExport.willys.enabled') === 'true'
+        storeName: 'Willys',
+        chainColor: '#e3000b',
+        hasCredentials: !!(
+          getSecretValue(`${STORE_CREDS_PREFIX}willys.personnummer`) &&
+          getSecretValue(`${STORE_CREDS_PREFIX}willys.password`)
+        ),
+        cartExportEnabled: settings.getRaw('storeExport.willys.enabled') === 'true',
+        supportsDirectCart: true
       },
       {
         storeId: 'coop',
+        storeName: 'Coop',
+        chainColor: '#00a651',
         hasCredentials: !!getSecretValue(`${STORE_CREDS_PREFIX}coop.email`),
-        cartExportEnabled: settings.getRaw('storeExport.coop.enabled') === 'true'
+        cartExportEnabled: settings.getRaw('storeExport.coop.enabled') === 'true',
+        supportsDirectCart: false
       },
       {
         storeId: 'ica',
+        storeName: 'ICA',
+        chainColor: '#e3000b',
         hasCredentials: !!getSecretValue(`${STORE_CREDS_PREFIX}ica.username`),
-        cartExportEnabled: settings.getRaw('storeExport.ica.enabled') === 'true'
+        cartExportEnabled: settings.getRaw('storeExport.ica.enabled') === 'true',
+        supportsDirectCart: false
       },
       {
         storeId: 'hemkop',
+        storeName: 'Hemköp',
+        chainColor: '#ffd200',
         hasCredentials: !!getSecretValue(`${STORE_CREDS_PREFIX}hemkop.username`),
-        cartExportEnabled: settings.getRaw('storeExport.hemkop.enabled') === 'true'
+        cartExportEnabled: settings.getRaw('storeExport.hemkop.enabled') === 'true',
+        supportsDirectCart: false
       }
     ]
+  }
+
+  function setWillysCredentials(personnummer: string, password: string): void {
+    setSecretValue(`${STORE_CREDS_PREFIX}willys.personnummer`, personnummer)
+    setSecretValue(`${STORE_CREDS_PREFIX}willys.password`, password)
+    willysClient = null
+  }
+
+  function clearWillysCredentials(): void {
+    deleteSecretValue(`${STORE_CREDS_PREFIX}willys.personnummer`)
+    deleteSecretValue(`${STORE_CREDS_PREFIX}willys.password`)
+    settings.deleteRaw('storeExport.willys.enabled')
+    willysClient = null
+  }
+
+  function getWillysCredentials(): { personnummer: string; password: string } | null {
+    const personnummer = getSecretValue(`${STORE_CREDS_PREFIX}willys.personnummer`)
+    const password = getSecretValue(`${STORE_CREDS_PREFIX}willys.password`)
+    if (!personnummer || !password) return null
+    return { personnummer, password }
+  }
+
+  async function testWillysLogin(): Promise<{ success: boolean; name?: string; error?: string }> {
+    const creds = getWillysCredentials()
+    if (!creds) {
+      return { success: false, error: 'Inga inloggningsuppgifter sparade' }
+    }
+
+    try {
+      const testClient = new WillysClient()
+      const customer = await testClient.login(creds.personnummer, creds.password)
+      await testClient.logout()
+      return { success: true, name: `${customer.firstName} ${customer.lastName}` }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Okänt fel'
+      return { success: false, error: message }
+    }
+  }
+
+  async function getWillysClient(): Promise<WillysClient> {
+    if (willysClient?.isLoggedIn()) {
+      return willysClient
+    }
+
+    const creds = getWillysCredentials()
+    if (!creds) {
+      throw new AppError('NO_CREDENTIALS', 'Willys-inloggning krävs')
+    }
+
+    willysClient = new WillysClient()
+    await willysClient.login(creds.personnummer, creds.password)
+    return willysClient
   }
 
   function setStoreCredentials(
@@ -97,11 +169,19 @@ export function createStoreExportService(settings: SettingsService) {
   ): void {
     const prefix = `${STORE_CREDS_PREFIX}${storeId}`
     if (credentials === null) {
+      if (storeId === 'willys') {
+        clearWillysCredentials()
+        return
+      }
       deleteSecretValue(`${prefix}.username`)
       deleteSecretValue(`${prefix}.password`)
       deleteSecretValue(`${prefix}.email`)
       deleteSecretValue(`${prefix}.storeCode`)
       settings.deleteRaw(`storeExport.${storeId}.enabled`)
+      return
+    }
+    if (storeId === 'willys' && credentials.username && credentials.password) {
+      setWillysCredentials(credentials.username, credentials.password)
       return
     }
     if (credentials.username) setSecretValue(`${prefix}.username`, credentials.username)
@@ -118,6 +198,85 @@ export function createStoreExportService(settings: SettingsService) {
       throw new AppError('NO_CREDENTIALS', `Configure credentials for ${storeId} first`)
     }
     settings.setRaw(`storeExport.${storeId}.enabled`, String(enabled))
+  }
+
+  async function prepareWillysCartPreview(
+    ingredients: Array<{ name: string; quantity: number; unit: string | null }>
+  ): Promise<WillysCartPreviewDto> {
+    const client = await getWillysClient()
+    const preview = await searchAndMatchProducts(client, ingredients)
+
+    const items: WillysCartItemDto[] = preview.items.map((item) => ({
+      ingredientName: item.ingredientName,
+      quantity: item.quantity,
+      unit: item.unit,
+      searchQuery: item.searchQuery,
+      selected: item.selected,
+      matchedProduct: item.matchedProduct
+        ? {
+            code: item.matchedProduct.code,
+            name: item.matchedProduct.name,
+            price: item.matchedProduct.price,
+            priceValue: item.matchedProduct.priceValue,
+            displayVolume: item.matchedProduct.displayVolume,
+            manufacturer: item.matchedProduct.manufacturer,
+            imageUrl: item.matchedProduct.image?.url ?? null,
+            outOfStock: item.matchedProduct.outOfStock,
+            savingsAmount: item.matchedProduct.savingsAmount
+          }
+        : null,
+      alternativeProducts: item.alternativeProducts?.map((p) => ({
+        code: p.code,
+        name: p.name,
+        price: p.price,
+        priceValue: p.priceValue,
+        displayVolume: p.displayVolume,
+        manufacturer: p.manufacturer,
+        imageUrl: p.image?.url ?? null,
+        outOfStock: p.outOfStock,
+        savingsAmount: p.savingsAmount
+      }))
+    }))
+
+    return {
+      items,
+      unmatchedItems: preview.unmatchedItems,
+      estimatedTotal: preview.estimatedTotal,
+      totalItems: preview.totalItems,
+      requiresConfirmation: true
+    }
+  }
+
+  async function addToWillysCart(
+    items: Array<{ productCode: string; quantity: number }>,
+    confirmed: boolean
+  ): Promise<{ success: boolean; cart: WillysCart | null; errors: string[] }> {
+    if (!confirmed) {
+      throw new AppError('NOT_CONFIRMED', 'Explicit confirmation required')
+    }
+
+    const errors: string[] = []
+    try {
+      const client = await getWillysClient()
+      const cart = await client.addToCart(
+        items.map((i) => ({ code: i.productCode, qty: i.quantity }))
+      )
+      return { success: true, cart, errors }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Okänt fel'
+      errors.push(message)
+      return { success: false, cart: null, errors }
+    }
+  }
+
+  async function getWillysCart(): Promise<WillysCart> {
+    const client = await getWillysClient()
+    return client.getCart()
+  }
+
+  async function clearWillysCart(): Promise<void> {
+    const client = await getWillysClient()
+    await client.clearCart()
   }
 
   function formatAsText(list: GroupedShoppingList): string {
@@ -296,7 +455,14 @@ export function createStoreExportService(settings: SettingsService) {
     formatAsJson,
     copyToClipboard,
     prepareCartPreview,
-    executeCartExport
+    executeCartExport,
+    setWillysCredentials,
+    clearWillysCredentials,
+    testWillysLogin,
+    prepareWillysCartPreview,
+    addToWillysCart,
+    getWillysCart,
+    clearWillysCart
   }
 }
 

@@ -1075,10 +1075,16 @@ export interface GroupedShoppingList {
 export interface StoreExportConfig {
   /** Which store to target (willys, coop, ica, etc.) */
   storeId: string
+  /** Display name for the store */
+  storeName?: string
+  /** Brand color for UI theming */
+  chainColor?: string
   /** Whether the user has credentials configured for this store */
   hasCredentials: boolean
   /** Whether cart export is enabled for this store */
   cartExportEnabled: boolean
+  /** Whether this store supports direct cart integration (like Willys) */
+  supportsDirectCart?: boolean
 }
 
 /** Store cart export preview */
@@ -1091,4 +1097,56 @@ export interface StoreCartPreview {
   unmatchedItems: string[]
   /** Requires explicit confirmation before sending */
   requiresConfirmation: true
+}
+
+/** ===== WILLYS INTEGRATION TYPES ===== */
+
+/** Willys product information from search results */
+export interface WillysProductDto {
+  code: string
+  name: string
+  price: string
+  priceValue: number
+  displayVolume: string
+  manufacturer: string
+  imageUrl: string | null
+  outOfStock: boolean
+  savingsAmount: string | null
+}
+
+/** Single item in Willys cart preview */
+export interface WillysCartItemDto {
+  ingredientName: string
+  quantity: number
+  unit: string | null
+  searchQuery: string
+  selected: boolean
+  matchedProduct: WillysProductDto | null
+  alternativeProducts?: WillysProductDto[]
+}
+
+/** Willys cart preview with matched products */
+export interface WillysCartPreviewDto {
+  items: WillysCartItemDto[]
+  unmatchedItems: string[]
+  estimatedTotal: number
+  totalItems: number
+  requiresConfirmation: true
+}
+
+/** Willys login test result */
+export interface WillysLoginTestResult {
+  success: boolean
+  name?: string
+  error?: string
+}
+
+/** Willys add-to-cart result */
+export interface WillysAddToCartResult {
+  success: boolean
+  cart: {
+    totalPrice: string
+    totalItems: number
+  } | null
+  errors: string[]
 }

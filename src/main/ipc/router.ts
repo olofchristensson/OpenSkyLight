@@ -592,5 +592,42 @@ export function buildChannelTable(services: Services, version: string): ChannelT
     return services.storeExport.executeCartExport(req.storeId, { storeId: req.storeId, storeName: '', items: [], unmatchedItems: [], requiresConfirmation: true }, req.confirmed)
   })
 
+  handle('willys:setCredentials', (req) => {
+    services.storeExport.setWillysCredentials(req.personnummer, req.password)
+  })
+  handle('willys:clearCredentials', () => {
+    services.storeExport.clearWillysCredentials()
+  })
+  handle('willys:testLogin', async () => {
+    return services.storeExport.testWillysLogin()
+  })
+  handle('willys:prepareCart', async (req) => {
+    return services.storeExport.prepareWillysCartPreview(req.ingredients)
+  })
+  handle('willys:addToCart', async (req) => {
+    const result = await services.storeExport.addToWillysCart(req.items, req.confirmed)
+    return {
+      success: result.success,
+      cart: result.cart ? { totalPrice: result.cart.totalPrice, totalItems: result.cart.totalItems } : null,
+      errors: result.errors
+    }
+  })
+  handle('willys:getCart', async () => {
+    const cart = await services.storeExport.getWillysCart()
+    return {
+      totalPrice: cart.totalPrice,
+      totalItems: cart.totalItems,
+      products: cart.products.map((p) => ({
+        code: p.code,
+        name: p.name,
+        quantity: p.quantity,
+        totalPrice: p.totalPrice
+      }))
+    }
+  })
+  handle('willys:clearCart', async () => {
+    await services.storeExport.clearWillysCart()
+  })
+
   return table
 }
