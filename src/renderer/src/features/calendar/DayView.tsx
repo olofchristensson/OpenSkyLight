@@ -8,6 +8,7 @@ import { DateTime } from 'luxon'
 import { BigButton } from '../../components/ui'
 import { PlusIcon } from '../../components/icons'
 import { MealsDialog, MealStrip, useMealsForRange } from '../meals/Meals'
+import { ChoreProgressPills } from './ChoreProgressPills'
 
 export function DayView() {
   const range = useViewRange()
@@ -25,6 +26,9 @@ export function DayView() {
 
   return (
     <div className="mx-auto h-full w-full max-w-3xl overflow-y-auto px-6 pb-28">
+      <div className="mb-3">
+        <ChoreProgressPills />
+      </div>
       <div className="animate-rise mb-4 flex items-end justify-between">
         <div>
           <div className="font-display text-5xl">{day.toFormat('cccc')}</div>

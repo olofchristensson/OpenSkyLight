@@ -5,6 +5,7 @@ import { occurrenceColor } from '../../lib/colors'
 import { isToday } from '../../lib/format'
 import { EventCard } from './EventCard'
 import { useCalendarData, useViewRange } from './useCalendarData'
+import { ChoreProgressPills } from './ChoreProgressPills'
 
 export function AgendaView() {
   const range = useViewRange()
@@ -17,6 +18,9 @@ export function AgendaView() {
 
   return (
     <div className="mx-auto h-full w-full max-w-3xl overflow-y-auto px-6 pb-28">
+      <div className="mb-3">
+        <ChoreProgressPills />
+      </div>
       <div className="flex flex-col gap-2">
         {days.map((day, i) => {
           const key = day.toISODate()!

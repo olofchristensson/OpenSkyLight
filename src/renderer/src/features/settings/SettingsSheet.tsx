@@ -3768,6 +3768,28 @@ function GeneralTab() {
         />
       </div>
       <div>
+        <FieldLabel>Schedule view days</FieldLabel>
+        <SegmentedControl
+          value={String(settings.scheduleDays ?? 5) as '3' | '5' | '7'}
+          onChange={(v) => mutation.mutate({ scheduleDays: Number(v) as 3 | 5 | 7 })}
+          options={[
+            { value: '3', label: '3 days' },
+            { value: '5', label: '5 days' },
+            { value: '7', label: '7 days' }
+          ]}
+        />
+      </div>
+      <div className="flex items-center gap-3 rounded-2xl bg-paper-deep/50 p-4">
+        <span className="flex-1 text-base font-semibold text-ink-soft">
+          Use 2-row Week view (Mon–Thu / Fri–Sun + Next Week)
+        </span>
+        <Toggle
+          checked={settings.weekTwoRow ?? false}
+          onChange={(weekTwoRow) => mutation.mutate({ weekTwoRow })}
+          label="Two-row week layout"
+        />
+      </div>
+      <div>
         <FieldLabel>Calendar sync interval</FieldLabel>
         <SegmentedControl
           value={String(settings.syncIntervalMinutes) as '5' | '15' | '30' | '60'}

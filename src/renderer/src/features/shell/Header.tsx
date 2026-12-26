@@ -2,32 +2,29 @@ import { DateTime } from 'luxon'
 import { useState } from 'react'
 import { usePeople, useSettings } from '../../api/hooks'
 import { useUi, ZONE } from '../../stores/uiStore'
-import { SegmentedControl, IconButton } from '../../components/ui'
-import { CameraIcon, ChevronLeftIcon, ChevronRightIcon, GearIcon, PlusIcon } from '../../components/icons'
+import { IconButton } from '../../components/ui'
+import { CameraIcon, ChevronLeftIcon, ChevronRightIcon, PlusIcon } from '../../components/icons'
 import { WeatherButton } from '../weather/WeatherHeader'
 import { Avatar } from '../../components/Avatar'
 import { useNow } from '../../lib/useNow'
-import { VIEWS, viewHasPeriod, viewMovement } from '@shared/views'
+import { viewHasPeriod, viewMovement } from '@shared/views'
 import type { CalendarViewKind } from '@shared/types'
 import { CameraCaptureDialog } from '../kiosk/CameraCaptureDialog'
 
-/**
- * The period the header shows, for the screens that have one. How far the arrows
- * move is the view table's answer (viewMovement); this is only how the date
- * reads out, which is the one thing a table of screens cannot hold.
- */
-function periodLabel(view: CalendarViewKind, focusedDate: string, weekStartsOn: 0 | 1): string {
+function periodLabel(view: CalendarViewKind, focusedDate: string, weekStartsOn: 0 | 1, scheduleDays: 3 | 5 | 7): string {
   const d = DateTime.fromISO(focusedDate, { zone: ZONE })
   switch (view) {
     case 'month':
       return d.toFormat('LLLL yyyy')
     case 'agenda':
       return `From ${d.toFormat('LLL d')}`
+    case 'schedule':
     case 'week': {
       const target = weekStartsOn === 0 ? 7 : 1
       let start = d
       while (start.weekday !== target) start = start.minus({ days: 1 })
-      const end = start.plus({ days: 6 })
+      const days = view === 'schedule' ? scheduleDays : 7
+      const end = start.plus({ days: days - 1 })
       return start.month === end.month
         ? `${start.toFormat('LLL d')} – ${end.toFormat('d')}`
         : `${start.toFormat('LLL d')} – ${end.toFormat('LLL d')}`
@@ -42,113 +39,88 @@ export function Header() {
   const { data: settings } = useSettings()
   const { data: people = [] } = usePeople()
   const view = useUi((s) => s.view)
-  const setView = useUi((s) => s.setView)
   const focusedDate = useUi((s) => s.focusedDate)
   const step = useUi((s) => s.step)
   const goToday = useUi((s) => s.goToday)
   const hiddenPeople = useUi((s) => s.hiddenPeople)
   const togglePerson = useUi((s) => s.togglePerson)
-  const setSettingsOpen = useUi((s) => s.setSettingsOpen)
   const weekStartsOn = settings?.weekStartsOn ?? 0
+  const scheduleDays = settings?.scheduleDays ?? 5
   const timeFormat = settings?.timeFormat ?? '12h'
   const [cameraOpen, setCameraOpen] = useState(false)
+
   return (
-    // Two rows: the day, the weather, the period you are looking at and who is on
-    // the wall stay level with the clock, and the screens get a row of their own.
-    // One row fitted twelve screens beside the clock only on a display wider than
-    // the one on the wall, and the clipped end of the row was Chores, Rewards and
-    // Assistant — the screens with no other way in.
-    <header className="flex flex-col gap-2 px-4 pt-5 pb-4 min-[1500px]:gap-3 min-[1500px]:px-5">
-      <div className="flex items-center gap-2 min-[1500px]:gap-3">
-        {/* Today + a big clock (the header is the only clock since the home
-            screen dropped its clock tile); scales down so it fits a 1280-wide
-            display beside the weather and the family */}
-        <button type="button" onClick={goToday} className="pressable flex shrink-0 items-center gap-3 text-left min-[1500px]:gap-4">
-          <div>
-            <div className="font-display text-[2.05rem] leading-none font-semibold tracking-tight min-[1500px]:text-[2.6rem]">
-              {now.toFormat('cccc')}
-            </div>
-            <div className="mt-1 text-base font-bold text-ink-soft min-[1500px]:text-lg">{now.toFormat('LLLL d')}</div>
+    <header className="flex items-center gap-3 border-b border-line/30 px-4 py-3">
+      <button type="button" onClick={goToday} className="pressable flex shrink-0 items-center gap-3 text-left">
+        <div>
+          <div className="font-display text-2xl leading-none font-semibold tracking-tight">
+            {now.toFormat('cccc')}
           </div>
-          <div className="w-px self-stretch bg-ink-faint/30" />
-          <div className="font-display text-[2.05rem] leading-none font-semibold tracking-tight tabular-nums min-[1500px]:text-[3.1rem]">
-            {timeFormat === '24h' ? (
-              now.toFormat('HH:mm')
-            ) : (
-              <>
-                {now.toFormat('h:mm')}
-                <span className="ml-1 text-lg font-bold text-ink-soft min-[1500px]:ml-1.5 min-[1500px]:text-2xl">
-                  {now.toFormat('a').toLowerCase()}
-                </span>
-              </>
-            )}
-          </div>
-        </button>
+          <div className="mt-0.5 text-sm font-bold text-ink-soft">{now.toFormat('LLLL d')}</div>
+        </div>
+        <div className="w-px self-stretch bg-ink-faint/30" />
+        <div className="font-display text-2xl leading-none font-semibold tracking-tight tabular-nums">
+          {timeFormat === '24h' ? (
+            now.toFormat('HH:mm')
+          ) : (
+            <>
+              {now.toFormat('h:mm')}
+              <span className="ml-1 text-sm font-bold text-ink-soft">
+                {now.toFormat('a').toLowerCase()}
+              </span>
+            </>
+          )}
+        </div>
+      </button>
 
-        <WeatherButton />
+      <WeatherButton />
 
-        {/* The period the date is showing, beside the date it belongs to. A screen
-            that does not move through time has none, and says so in the table. */}
-        {viewHasPeriod(view) && (
-          <div className="flex shrink-0 items-center gap-1 rounded-2xl bg-paper-deep/70 p-1">
-            <IconButton label={viewMovement(view) === 'month' ? 'Previous month' : 'Previous'} onClick={() => step(-1)}>
-              <ChevronLeftIcon />
-            </IconButton>
-            <button
-              type="button"
-              onClick={goToday}
-              className="pressable min-w-16 rounded-xl px-2 py-2 text-center text-base font-extrabold text-ink min-[1500px]:min-w-24"
-            >
-              {periodLabel(view, focusedDate, weekStartsOn)}
-            </button>
-            <IconButton label={viewMovement(view) === 'month' ? 'Next month' : 'Next'} onClick={() => step(1)}>
-              <ChevronRightIcon />
-            </IconButton>
-          </div>
-        )}
+      {viewHasPeriod(view) && (
+        <div className="flex shrink-0 items-center gap-1 rounded-xl bg-paper-deep/70 p-1">
+          <IconButton label={viewMovement(view) === 'month' ? 'Previous month' : 'Previous'} onClick={() => step(-1)} className="h-9 w-9">
+            <ChevronLeftIcon size={18} />
+          </IconButton>
+          <button
+            type="button"
+            onClick={goToday}
+            className="pressable min-w-20 rounded-lg px-2 py-1.5 text-center text-sm font-extrabold text-ink"
+          >
+            {periodLabel(view, focusedDate, weekStartsOn, scheduleDays)}
+          </button>
+          <IconButton label={viewMovement(view) === 'month' ? 'Next month' : 'Next'} onClick={() => step(1)} className="h-9 w-9">
+            <ChevronRightIcon size={18} />
+          </IconButton>
+        </div>
+      )}
 
-        <div className="flex-1" />
+      <div className="flex-1" />
 
-        {/* person filter: compact avatar circles, never clipped (overlap when the family is large) */}
-        {people.length > 0 && (
-          <div className={`flex shrink-0 items-center ${people.length >= 4 ? '-space-x-2' : 'gap-1.5'}`}>
-            {people.map((p) => {
-              const hidden = hiddenPeople.includes(p.id)
-              return (
-                <button
-                  key={p.id}
-                  type="button"
-                  aria-label={`${hidden ? 'Show' : 'Hide'} ${p.name}`}
-                  title={p.name}
-                  onClick={() => togglePerson(p.id)}
-                  className={`pressable flex h-11 w-11 shrink-0 items-center justify-center rounded-full ring-2 ring-paper transition-all ${
-                    hidden ? 'opacity-35 grayscale' : 'shadow-card'
-                  }`}
-                >
-                  <Avatar person={p} className="h-11 w-11 rounded-full text-sm" />
-                </button>
-              )
-            })}
-          </div>
-        )}
+      {people.length > 0 && (
+        <div className={`flex shrink-0 items-center ${people.length >= 4 ? '-space-x-1.5' : 'gap-1'}`}>
+          {people.map((p) => {
+            const hidden = hiddenPeople.includes(p.id)
+            return (
+              <button
+                key={p.id}
+                type="button"
+                aria-label={`${hidden ? 'Show' : 'Hide'} ${p.name}`}
+                title={p.name}
+                onClick={() => togglePerson(p.id)}
+                className={`pressable flex h-9 w-9 shrink-0 items-center justify-center rounded-full ring-2 ring-paper transition-all ${
+                  hidden ? 'opacity-35 grayscale' : 'shadow-card'
+                }`}
+              >
+                <Avatar person={p} className="h-9 w-9 rounded-full text-xs" />
+              </button>
+            )
+          })}
+        </div>
+      )}
 
-        <IconButton label="Take a photo" onClick={() => setCameraOpen(true)}>
-          <CameraIcon size={26} />
-        </IconButton>
+      <IconButton label="Take a photo" onClick={() => setCameraOpen(true)} className="h-10 w-10">
+        <CameraIcon size={20} />
+      </IconButton>
 
-        <IconButton label="Settings" onClick={() => setSettingsOpen(true)}>
-          <GearIcon size={26} />
-        </IconButton>
-      </div>
-
-      {/* The screens, alone on their row and therefore readable at the width the
-          wall actually has: every screen stays one tap away, which is the point of
-          a switcher on a touch display. */}
-      <SegmentedControl
-        value={view}
-        onChange={setView}
-        options={VIEWS.map(({ value, label }) => ({ value, label }))}
-      />
       <CameraCaptureDialog open={cameraOpen} onClose={() => setCameraOpen(false)} />
     </header>
   )
@@ -161,9 +133,9 @@ export function Fab() {
       type="button"
       aria-label="Add event"
       onClick={() => openCreate()}
-      className="pressable fixed right-7 bottom-7 z-30 flex h-18 w-18 items-center justify-center rounded-full bg-ember text-white shadow-float hover:bg-ember-deep"
+      className="pressable fixed right-7 bottom-7 z-30 flex h-16 w-16 items-center justify-center rounded-full bg-ember text-white shadow-float hover:bg-ember-deep"
     >
-      <PlusIcon size={32} />
+      <PlusIcon size={28} />
     </button>
   )
 }
