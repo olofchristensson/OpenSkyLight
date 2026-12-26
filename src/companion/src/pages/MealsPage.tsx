@@ -4,6 +4,7 @@ import { MEAL_SLOTS, type MealSlotDto, type MealSlotKind } from '@shared/types'
 import { useLists, useMealMutations, useMeals, usePeople, useRecipeMutations, useRecipes } from '../api/hooks'
 import { useToday } from '../lib/dayClock'
 import { Card, GhostButton, PersonAvatar, PrimaryButton, TextInput } from '../components/ui'
+import { MealPlannerPage } from './MealPlannerPage'
 
 const SLOT_COLORS: Record<MealSlotKind, string> = {
   breakfast: '#FFB224',
@@ -20,7 +21,10 @@ interface Editing {
   personIds: string[]
 }
 
+type ViewMode = 'calendar' | 'planner'
+
 export function MealsPage() {
+  const [viewMode, setViewMode] = useState<ViewMode>('calendar')
   const start = useToday()
   const today = DateTime.fromISO(start)
   const end = today.plus({ days: 6 }).toISODate()!
@@ -51,6 +55,36 @@ export function MealsPage() {
 
   return (
     <div className="flex flex-col gap-4">
+      {/* View mode toggle */}
+      <div className="flex gap-2 rounded-xl bg-paper-deep/50 p-1">
+        <button
+          type="button"
+          onClick={() => setViewMode('calendar')}
+          className={`flex-1 rounded-lg px-4 py-2 text-sm font-bold transition ${
+            viewMode === 'calendar'
+              ? 'bg-ember text-white'
+              : 'text-ink-soft hover:bg-paper-deep'
+          }`}
+        >
+          📅 Veckokalender
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode('planner')}
+          className={`flex-1 rounded-lg px-4 py-2 text-sm font-bold transition ${
+            viewMode === 'planner'
+              ? 'bg-ember text-white'
+              : 'text-ink-soft hover:bg-paper-deep'
+          }`}
+        >
+          🍽️ Föreslå veckomeny
+        </button>
+      </div>
+
+      {viewMode === 'planner' ? (
+        <MealPlannerPage />
+      ) : (
+      <>
       {Array.from({ length: 7 }, (_, i) => {
         const day = today.plus({ days: i })
         const date = day.toISODate()!
@@ -165,6 +199,8 @@ export function MealsPage() {
         )
       })}
       <RecipesSection />
+      </>
+      )}
     </div>
   )
 }

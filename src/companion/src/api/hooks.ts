@@ -392,3 +392,86 @@ export function useDealsMutations() {
     refreshNow: useInvalidatingMutation(() => rpc('deals:refreshNow', undefined), keys)
   }
 }
+
+/** ===== PHASE 4: MEAL PLANNER HOOKS ===== */
+
+export function useMealPreferences() {
+  return useQuery({
+    queryKey: ['mealPreferences'],
+    queryFn: () => rpc('mealPlanner:getPreferences', undefined),
+    ...LIVE
+  })
+}
+
+export function useMealPlannerMutations() {
+  const keys = [['mealPreferences'], ['mealPlan'], ['meals'], ['groceries']]
+  return {
+    setPreferences: useInvalidatingMutation(
+      (patch: Parameters<typeof rpc<'mealPlanner:setPreferences'>>[1]['patch']) =>
+        rpc('mealPlanner:setPreferences', { patch }),
+      [['mealPreferences']]
+    ),
+    setAiConfig: useInvalidatingMutation(
+      (input: { endpointUrl: string; model: string; apiKey: string }) =>
+        rpc('mealPlanner:setAiConfig', input),
+      [['mealPreferences']]
+    ),
+    clearAiConfig: useInvalidatingMutation(
+      () => rpc('mealPlanner:clearAiConfig', undefined),
+      [['mealPreferences']]
+    ),
+    generatePlan: useMutation({
+      mutationFn: (input: Parameters<typeof rpc<'mealPlanner:generatePlan'>>[1]) =>
+        rpc('mealPlanner:generatePlan', input)
+    }),
+    swapMeal: useMutation({
+      mutationFn: (input: Parameters<typeof rpc<'mealPlanner:swapMeal'>>[1]) =>
+        rpc('mealPlanner:swapMeal', input)
+    }),
+    aggregateList: useMutation({
+      mutationFn: (recipeIds: string[]) =>
+        rpc('mealPlanner:aggregateList', { recipeIds })
+    }),
+    approvePlan: useInvalidatingMutation(
+      (input: Parameters<typeof rpc<'mealPlanner:approvePlan'>>[1]) =>
+        rpc('mealPlanner:approvePlan', input),
+      keys
+    )
+  }
+}
+
+export function useStoreExportConfigs() {
+  return useQuery({
+    queryKey: ['storeExportConfigs'],
+    queryFn: () => rpc('storeExport:getConfigs', undefined),
+    ...LIVE
+  })
+}
+
+export function useStoreExportMutations() {
+  const keys = [['storeExportConfigs']]
+  return {
+    setCredentials: useInvalidatingMutation(
+      (input: Parameters<typeof rpc<'storeExport:setCredentials'>>[1]) =>
+        rpc('storeExport:setCredentials', input),
+      keys
+    ),
+    enable: useInvalidatingMutation(
+      (input: Parameters<typeof rpc<'storeExport:enable'>>[1]) =>
+        rpc('storeExport:enable', input),
+      keys
+    ),
+    copyList: useMutation({
+      mutationFn: (input: { recipeIds: string[]; format: 'text' | 'markdown' | 'csv' | 'json' }) =>
+        rpc('storeExport:copyList', input)
+    }),
+    preparePreview: useMutation({
+      mutationFn: (input: { storeId: string; recipeIds: string[] }) =>
+        rpc('storeExport:preparePreview', input)
+    }),
+    execute: useMutation({
+      mutationFn: (input: { storeId: string; confirmed: boolean }) =>
+        rpc('storeExport:execute', input)
+    })
+  }
+}

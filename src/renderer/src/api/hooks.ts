@@ -704,6 +704,87 @@ export function useDealsMutations() {
   }
 }
 
+/** ===== PHASE 4: MEAL PLANNER HOOKS ===== */
+
+export function useMealPreferences() {
+  return useQuery({
+    queryKey: ['mealPreferences'],
+    queryFn: () => ipcInvoke('mealPlanner:getPreferences', undefined)
+  })
+}
+
+export function useMealPlannerMutations() {
+  const keys = [['mealPreferences'], ['mealPlan'], ['meals'], ['groceries']]
+  return {
+    setPreferences: useInvalidatingMutation(
+      (patch: Parameters<typeof ipcInvoke<'mealPlanner:setPreferences'>>[1]['patch']) =>
+        ipcInvoke('mealPlanner:setPreferences', { patch }),
+      [['mealPreferences']]
+    ),
+    setAiConfig: useInvalidatingMutation(
+      (input: { endpointUrl: string; model: string; apiKey: string }) =>
+        ipcInvoke('mealPlanner:setAiConfig', input),
+      [['mealPreferences']]
+    ),
+    clearAiConfig: useInvalidatingMutation(
+      () => ipcInvoke('mealPlanner:clearAiConfig', undefined),
+      [['mealPreferences']]
+    ),
+    generatePlan: useMutation({
+      mutationFn: (input: Parameters<typeof ipcInvoke<'mealPlanner:generatePlan'>>[1]) =>
+        ipcInvoke('mealPlanner:generatePlan', input)
+    }),
+    swapMeal: useMutation({
+      mutationFn: (input: Parameters<typeof ipcInvoke<'mealPlanner:swapMeal'>>[1]) =>
+        ipcInvoke('mealPlanner:swapMeal', input)
+    }),
+    aggregateList: useMutation({
+      mutationFn: (recipeIds: string[]) =>
+        ipcInvoke('mealPlanner:aggregateList', { recipeIds })
+    }),
+    approvePlan: useInvalidatingMutation(
+      (input: Parameters<typeof ipcInvoke<'mealPlanner:approvePlan'>>[1]) =>
+        ipcInvoke('mealPlanner:approvePlan', input),
+      keys
+    )
+  }
+}
+
+export function useStoreExportConfigs() {
+  return useQuery({
+    queryKey: ['storeExportConfigs'],
+    queryFn: () => ipcInvoke('storeExport:getConfigs', undefined)
+  })
+}
+
+export function useStoreExportMutations() {
+  const keys = [['storeExportConfigs']]
+  return {
+    setCredentials: useInvalidatingMutation(
+      (input: Parameters<typeof ipcInvoke<'storeExport:setCredentials'>>[1]) =>
+        ipcInvoke('storeExport:setCredentials', input),
+      keys
+    ),
+    enable: useInvalidatingMutation(
+      (input: Parameters<typeof ipcInvoke<'storeExport:enable'>>[1]) =>
+        ipcInvoke('storeExport:enable', input),
+      keys
+    ),
+    copyList: useMutation({
+      mutationFn: (input: { recipeIds: string[]; format: 'text' | 'markdown' | 'csv' | 'json' }) =>
+        ipcInvoke('storeExport:copyList', input)
+    }),
+    preparePreview: useMutation({
+      mutationFn: (input: { storeId: string; recipeIds: string[] }) =>
+        ipcInvoke('storeExport:preparePreview', input)
+    }),
+    execute: useMutation({
+      mutationFn: (input: { storeId: string; confirmed: boolean }) =>
+        ipcInvoke('storeExport:execute', input)
+    })
+  }
+}
+
 /** Refetch when the main process announces data changes (sync engine, other windows). */
 export function usePushInvalidation(): void {
   const queryClient = useQueryClient()

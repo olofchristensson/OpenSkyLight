@@ -41,6 +41,8 @@ import { createRecipeService } from '../main/services/recipeService'
 import { createGroceriesService } from '../main/services/groceriesService'
 import { createGroceryDealsService } from '../main/services/groceryDealsService'
 import { createReceiptService } from '../main/services/receiptService'
+import { createMealPlannerService } from '../main/services/mealPlannerService'
+import { createStoreExportService } from '../main/services/storeExportService'
 import { AppError } from '../main/services/errors'
 import { createBirdNetService } from '../main/services/birdnetService'
 import { createCalDavAuth } from '../main/sync/caldavAuth'
@@ -126,6 +128,8 @@ const doorbellService = createDoorbellService({
 const groceriesService = createGroceriesService(db)
 const dealsService = createGroceryDealsService(db, settings)
 const receiptService = createReceiptService({ rootDir: dataDir, db })
+const mealPlannerService = createMealPlannerService(db, settings, dealsService)
+const storeExportService = createStoreExportService(settings)
 const kiosk = createKiosk({
   settings,
   broadcast,
@@ -299,7 +303,9 @@ const services: Services = {
   groceries: groceriesService,
   deals: dealsService,
   receipts: receiptService,
-  mealSync
+  mealSync,
+  mealPlanner: mealPlannerService,
+  storeExport: storeExportService
 }
 channelTable = buildChannelTable(services, version)
 

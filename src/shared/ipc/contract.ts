@@ -58,7 +58,18 @@ import type {
   RewardUpdateInput,
   ShoppingItemDto,
   StarBalanceDto,
-  TaskItemDto
+  MealPreferencesDto,
+  GenerateMealPlanRequest,
+  WeeklyMealPlanDto,
+  SwapMealRequest,
+  PlannedMealDto,
+  GroupedShoppingList,
+  StoreExportConfig,
+  StoreCartPreview,
+  TaskItemDto,
+  WillysLoginTestResult,
+  WillysCartPreviewDto,
+  WillysAddToCartResult
 } from '../types'
 import type { ParsedReceipt } from '../groceries/receiptParse'
 
@@ -459,6 +470,84 @@ export type IpcContract = {
   'mealSync:importPaprikaRecipes': { req: void; res: { imported: number } }
   /** Import recipes from Mealie into the local recipe library. */
   'mealSync:importMealieRecipes': { req: void; res: { imported: number; updated: number } }
+
+  /** ===== PHASE 4: MEAL PLANNER CHANNELS ===== */
+
+  /** Get current meal preferences */
+  'mealPlanner:getPreferences': { req: void; res: MealPreferencesDto }
+  /** Update meal preferences */
+  'mealPlanner:setPreferences': { req: { patch: Partial<MealPreferencesDto> }; res: MealPreferencesDto }
+  /** Configure AI for meal planning (stores API key securely) */
+  'mealPlanner:setAiConfig': {
+    req: { endpointUrl: string; model: string; apiKey: string }
+    res: { configured: boolean }
+  }
+  /** Clear AI configuration */
+  'mealPlanner:clearAiConfig': { req: void; res: void }
+  /** Generate a weekly meal plan */
+  'mealPlanner:generatePlan': { req: GenerateMealPlanRequest; res: WeeklyMealPlanDto }
+  /** Swap one meal in a plan for an alternative */
+  'mealPlanner:swapMeal': { req: SwapMealRequest; res: PlannedMealDto | null }
+  /** Aggregate shopping list from planned meals */
+  'mealPlanner:aggregateList': { req: { recipeIds: string[] }; res: GroupedShoppingList }
+  /** Approve meal plan and add to meal slots + groceries */
+  'mealPlanner:approvePlan': {
+    req: { weekStart: string; meals: { date: string; slot: MealSlotKind; recipeId: string }[] }
+    res: { mealsAdded: number; groceriesAdded: number }
+  }
+
+  /** Get store export configurations */
+  'storeExport:getConfigs': { req: void; res: StoreExportConfig[] }
+  /** Set credentials for a store (null to clear) */
+  'storeExport:setCredentials': {
+    req: {
+      storeId: string
+      credentials: { username?: string; password?: string; email?: string; storeCode?: string } | null
+    }
+    res: void
+  }
+  /** Enable or disable cart export for a store */
+  'storeExport:enable': { req: { storeId: string; enabled: boolean }; res: void }
+  /** Copy shopping list to clipboard in specified format */
+  'storeExport:copyList': {
+    req: { recipeIds: string[]; format: 'text' | 'markdown' | 'csv' | 'json' }
+    res: { text: string }
+  }
+  /** Prepare cart export preview (requires confirmation) */
+  'storeExport:preparePreview': { req: { storeId: string; recipeIds: string[] }; res: StoreCartPreview }
+  /** Execute cart export (requires explicit confirmation) */
+  'storeExport:execute': {
+    req: { storeId: string; confirmed: boolean }
+    res: { success: boolean; added: number; errors: string[] }
+  }
+
+  /** ===== WILLYS INTEGRATION ===== */
+  /** Save Willys credentials (personnummer + password) */
+  'willys:setCredentials': {
+    req: { personnummer: string; password: string }
+    res: void
+  }
+  /** Clear Willys credentials */
+  'willys:clearCredentials': { req: void; res: void }
+  /** Test Willys login with saved credentials */
+  'willys:testLogin': { req: void; res: WillysLoginTestResult }
+  /** Search Willys products and prepare cart preview */
+  'willys:prepareCart': {
+    req: { ingredients: Array<{ name: string; quantity: number; unit: string | null }> }
+    res: WillysCartPreviewDto
+  }
+  /** Add selected items to Willys cart (requires confirmation) */
+  'willys:addToCart': {
+    req: { items: Array<{ productCode: string; quantity: number }>; confirmed: boolean }
+    res: WillysAddToCartResult
+  }
+  /** Get current Willys cart */
+  'willys:getCart': {
+    req: void
+    res: { totalPrice: string; totalItems: number; products: Array<{ code: string; name: string; quantity: number; totalPrice: string }> }
+  }
+  /** Clear Willys cart */
+  'willys:clearCart': { req: void; res: void }
 }
 
 export type IpcChannel = keyof IpcContract
@@ -505,7 +594,10 @@ export const ALLOWED_CHANNEL_PREFIXES = [
   'messages:',
   'reminders:',
   'assistant:',
-  'deals:'
+  'deals:',
+  'mealPlanner:',
+  'storeExport:',
+  'willys:'
 ] as const
 
 /** Envelope used for every invoke result so errors cross the bridge cleanly. */

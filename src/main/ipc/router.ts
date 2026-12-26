@@ -49,6 +49,8 @@ import type { GroceriesService } from '../services/groceriesService'
 import type { ReceiptService } from '../services/receiptService'
 import type { GroceryDealsService } from '../services/groceryDealsService'
 import type { MealSync } from '../sync/mealSync'
+import type { MealPlannerService } from '../services/mealPlannerService'
+import type { StoreExportService } from '../services/storeExportService'
 
 export interface Services {
   settings: SettingsService
@@ -89,6 +91,8 @@ export interface Services {
   receipts: ReceiptService
   deals: GroceryDealsService
   mealSync: MealSync
+  mealPlanner: MealPlannerService
+  storeExport: StoreExportService
 }
 
 interface ChannelEntry {
@@ -528,6 +532,101 @@ export function buildChannelTable(services: Services, version: string): ChannelT
       ingredients: r.ingredients
     }))
     return services.deals.matchRecipes(recipes)
+  })
+
+  /** ===== PHASE 4: MEAL PLANNER HANDLERS ===== */
+  handle('mealPlanner:getPreferences', () => services.mealPlanner.getPreferences())
+  handle('mealPlanner:setPreferences', (req) => services.mealPlanner.setPreferences(req.patch))
+  handle('mealPlanner:setAiConfig', (req) => {
+    services.mealPlanner.setPreferences({
+      aiConfig: { endpointUrl: req.endpointUrl, model: req.model, hasApiKey: true }
+    })
+    services.mealPlanner.setAiApiKey(req.apiKey)
+    return { configured: true }
+  })
+  handle('mealPlanner:clearAiConfig', () => {
+    services.mealPlanner.setPreferences({ aiConfig: null })
+    services.mealPlanner.setAiApiKey(null)
+  })
+  handle('mealPlanner:generatePlan', (req) => services.mealPlanner.generatePlan(req))
+  handle('mealPlanner:swapMeal', (req) => services.mealPlanner.swapMeal(req))
+  handle('mealPlanner:aggregateList', (req) => services.mealPlanner.aggregateShoppingList(req.recipeIds))
+  handle('mealPlanner:approvePlan', (req) => {
+    let mealsAdded = 0
+    let groceriesAdded = 0
+    for (const meal of req.meals) {
+      const recipe = services.recipeLibrary.list().find((r) => r.id === meal.recipeId)
+      if (!recipe) continue
+      services.meals.set(meal.date, meal.slot, { text: recipe.title, recipeId: meal.recipeId })
+      mealsAdded++
+    }
+    const recipeIds = [...new Set(req.meals.map((m) => m.recipeId))]
+    const shoppingList = services.mealPlanner.aggregateShoppingList(recipeIds)
+    for (const group of shoppingList.byAisle) {
+      for (const item of group.items) {
+        if (!item.inPantry) {
+          services.groceries.shoppingAdd({ name: item.name, quantity: item.quantity, unit: item.unit })
+          groceriesAdded++
+        }
+      }
+    }
+    broadcast('push:dataChanged', { domain: 'groceries' })
+    return { mealsAdded, groceriesAdded }
+  })
+
+  handle('storeExport:getConfigs', () => services.storeExport.getStoreConfigs())
+  handle('storeExport:setCredentials', (req) =>
+    services.storeExport.setStoreCredentials(req.storeId, req.credentials)
+  )
+  handle('storeExport:enable', (req) => services.storeExport.enableStoreExport(req.storeId, req.enabled))
+  handle('storeExport:copyList', (req) => {
+    const list = services.mealPlanner.aggregateShoppingList(req.recipeIds)
+    const text = services.storeExport.copyToClipboard(list, req.format)
+    return { text }
+  })
+  handle('storeExport:preparePreview', (req) => {
+    const list = services.mealPlanner.aggregateShoppingList(req.recipeIds)
+    return services.storeExport.prepareCartPreview(req.storeId, list)
+  })
+  handle('storeExport:execute', (req) => {
+    return services.storeExport.executeCartExport(req.storeId, { storeId: req.storeId, storeName: '', items: [], unmatchedItems: [], requiresConfirmation: true }, req.confirmed)
+  })
+
+  handle('willys:setCredentials', (req) => {
+    services.storeExport.setWillysCredentials(req.personnummer, req.password)
+  })
+  handle('willys:clearCredentials', () => {
+    services.storeExport.clearWillysCredentials()
+  })
+  handle('willys:testLogin', async () => {
+    return services.storeExport.testWillysLogin()
+  })
+  handle('willys:prepareCart', async (req) => {
+    return services.storeExport.prepareWillysCartPreview(req.ingredients)
+  })
+  handle('willys:addToCart', async (req) => {
+    const result = await services.storeExport.addToWillysCart(req.items, req.confirmed)
+    return {
+      success: result.success,
+      cart: result.cart ? { totalPrice: result.cart.totalPrice, totalItems: result.cart.totalItems } : null,
+      errors: result.errors
+    }
+  })
+  handle('willys:getCart', async () => {
+    const cart = await services.storeExport.getWillysCart()
+    return {
+      totalPrice: cart.totalPrice,
+      totalItems: cart.totalItems,
+      products: cart.products.map((p) => ({
+        code: p.code,
+        name: p.name,
+        quantity: p.quantity,
+        totalPrice: p.totalPrice
+      }))
+    }
+  })
+  handle('willys:clearCart', async () => {
+    await services.storeExport.clearWillysCart()
   })
 
   return table
