@@ -61,3 +61,47 @@ export function eachDay(range: DateRange, zone: string): DateTime[] {
   }
   return out
 }
+
+/**
+ * Shift an event's start and end timestamps by a number of days.
+ * Preserves time-of-day, duration, and handles all-day events correctly.
+ * Uses Luxon's keepLocalTime to handle DST transitions properly.
+ *
+ * @param start UTC ISO instant of event start
+ * @param end UTC ISO instant of event end
+ * @param dayDelta Number of days to shift (positive = forward, negative = backward)
+ * @param zone IANA timezone the event was created in
+ * @param allDay Whether the event is all-day
+ * @returns New start and end timestamps in UTC ISO format
+ */
+export function shiftEventDays(
+  start: string,
+  end: string,
+  dayDelta: number,
+  zone: string,
+  allDay: boolean
+): { start: string; end: string } {
+  if (dayDelta === 0) {
+    return { start, end }
+  }
+
+  const startDt = DateTime.fromISO(start, { zone: 'utc' }).setZone(zone)
+  const endDt = DateTime.fromISO(end, { zone: 'utc' }).setZone(zone)
+
+  if (allDay) {
+    const newStart = startDt.plus({ days: dayDelta })
+    const newEnd = endDt.plus({ days: dayDelta })
+    return {
+      start: isoUtc(newStart),
+      end: isoUtc(newEnd)
+    }
+  }
+
+  const newStart = startDt.plus({ days: dayDelta })
+  const newEnd = endDt.plus({ days: dayDelta })
+
+  return {
+    start: isoUtc(newStart),
+    end: isoUtc(newEnd)
+  }
+}

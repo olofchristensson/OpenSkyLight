@@ -1,3 +1,4 @@
+import type { PointerEvent } from 'react'
 import type { OccurrenceDto, PersonDto } from '@shared/types'
 import { formatTime, textOn } from '../../lib/format'
 import { MapPinIcon, RepeatIcon } from '../../components/icons'
@@ -21,13 +22,23 @@ export function PersonDots({ personIds, peopleById }: { personIds: string[]; peo
   )
 }
 
+export interface DragHandlers {
+  onPointerDown: (e: PointerEvent) => void
+  onPointerMove: (e: PointerEvent) => void
+  onPointerUp: (e: PointerEvent) => void
+  onPointerCancel: (e: PointerEvent) => void
+}
+
 export function EventCard({
   occ,
   color,
   timeFormat,
   peopleById,
   onTap,
-  size = 'md'
+  size = 'md',
+  dragHandlers,
+  dragStyle,
+  isDragging
 }: {
   occ: OccurrenceDto
   color: string
@@ -35,16 +46,29 @@ export function EventCard({
   peopleById: Map<string, PersonDto>
   onTap: () => void
   size?: 'md' | 'lg'
+  dragHandlers?: DragHandlers
+  dragStyle?: React.CSSProperties
+  isDragging?: boolean
 }) {
+  const handleClick = (e: React.MouseEvent) => {
+    if (isDragging) {
+      e.preventDefault()
+      e.stopPropagation()
+      return
+    }
+    onTap()
+  }
+
   if (occ.allDay) {
     return (
       <button
         type="button"
-        onClick={onTap}
+        onClick={handleClick}
+        {...dragHandlers}
         className={`pressable flex w-full items-center gap-2 rounded-xl px-3 text-left font-bold shadow-card ${
           size === 'lg' ? 'min-h-14 text-lg' : 'min-h-11 text-[15px]'
-        }`}
-        style={{ backgroundColor: color, color: textOn(color) }}
+        } ${!occ.readOnly && dragHandlers ? 'cursor-grab active:cursor-grabbing touch-none' : ''}`}
+        style={{ backgroundColor: color, color: textOn(color), ...dragStyle }}
       >
         <span className="truncate">{occ.title}</span>
         {occ.isRecurring && <RepeatIcon size={14} className="shrink-0 opacity-70" />}
@@ -54,11 +78,12 @@ export function EventCard({
   return (
     <button
       type="button"
-      onClick={onTap}
+      onClick={handleClick}
+      {...dragHandlers}
       className={`pressable w-full rounded-xl bg-card text-left shadow-card ${
         size === 'lg' ? 'p-4' : 'px-3 py-2'
-      }`}
-      style={{ borderLeft: `5px solid ${color}` }}
+      } ${!occ.readOnly && dragHandlers ? 'cursor-grab active:cursor-grabbing touch-none' : ''}`}
+      style={{ borderLeft: `5px solid ${color}`, ...dragStyle }}
     >
       <div className="flex items-center gap-1.5">
         <span className={`font-extrabold ${size === 'lg' ? 'text-base' : 'text-[13px]'}`} style={{ color }}>
