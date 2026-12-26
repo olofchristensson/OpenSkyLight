@@ -716,6 +716,17 @@ export interface GroceriesStateDto {
   lowStock: PantryItemDto[]
 }
 
+export type RecipesMode = 'local' | 'mealie' | 'paprika'
+
+export interface MealSyncStatusDto {
+  recipesMode: RecipesMode
+  mealieConfigured: boolean
+  mealieUrl: string | null
+  paprikaEmail: string | null
+  lastSyncedAt: string | null
+  lastError: string | null
+}
+
 export interface AppSettings {
   /** 0 = Sunday, 1 = Monday */
   weekStartsOn: 0 | 1
@@ -758,6 +769,10 @@ export interface AppSettings {
   routinesDisplay: 'all' | 'current'
   /** grocery store used for order handoff links (Fry's/Kroger by default) */
   groceries: { storeBaseUrl: string }
+  /** Recipes source: local library, Mealie, or Paprika */
+  recipesMode: RecipesMode
+  /** Mealie server URL for meal-plan sync */
+  mealieUrl: string
 }
 
 import { DEFAULT_HOME_LAYOUT } from '../home'
@@ -787,7 +802,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   companion: { enabled: false, port: WALL_COMPANION_PORT },
   syncIntervalMinutes: 15,
   routinesDisplay: 'all',
-  groceries: { storeBaseUrl: DEFAULT_STORE_BASE_URL }
+  groceries: { storeBaseUrl: DEFAULT_STORE_BASE_URL },
+  recipesMode: 'local',
+  mealieUrl: ''
 }
 
 /** Touch-friendly person color palette (Skylight-style) */

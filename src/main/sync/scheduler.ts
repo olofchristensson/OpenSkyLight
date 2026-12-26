@@ -5,6 +5,7 @@ import { calendars } from '../db/schema'
 import type { IcsSync } from './icsSync'
 import type { CalDavSync } from './caldavSync'
 import type { OutboxWorker } from './outboxWorker'
+import type { MealSync } from './mealSync'
 import type { SettingsService } from '../services/settingsService'
 import type { WebdavService } from '../services/webdavService'
 import type { ImmichService } from '../services/immichService'
@@ -24,6 +25,7 @@ export function createSyncManager(deps: {
   caldav?: CalDavSync
   webdav?: Pick<WebdavService, 'pull'>
   immich?: Pick<ImmichService, 'pull'>
+  meals?: MealSync
   backup?: { autoBackup: () => Promise<boolean> }
   aiScan?: { scanNow: () => Promise<unknown> }
   outbox: OutboxWorker
@@ -31,7 +33,7 @@ export function createSyncManager(deps: {
   settings?: Pick<SettingsService, 'getAll'>
   broadcast: BroadcastFn
 }) {
-  const { db, caldav, outbox, ics, broadcast } = deps
+  const { db, caldav, outbox, ics, meals, broadcast } = deps
   let running = false
   let state: SyncStatus['state'] = 'idle'
   let lastError: string | null = null
@@ -126,6 +128,15 @@ export function createSyncManager(deps: {
             anyError = message
             db.update(calendars).set({ syncError: message }).where(eq(calendars.id, cal.id)).run()
           }
+        }
+      }
+      // 7. Mealie/Paprika meal-plan sync on the slow cadence
+      if (opts.ics && meals) {
+        try {
+          const mealsChanged = await meals.pullActive()
+          if (mealsChanged) broadcast('push:dataChanged', { domain: 'meals' })
+        } catch (err) {
+          anyError = err instanceof Error ? err.message : 'meal sync failed'
         }
       }
     } finally {
