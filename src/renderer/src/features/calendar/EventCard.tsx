@@ -98,7 +98,8 @@ export function EventCard({
   size = 'md',
   dragHandlers,
   dragStyle,
-  isDragging
+  isDragging,
+  suppressClick
 }: {
   occ: OccurrenceDto
   color: string
@@ -109,9 +110,10 @@ export function EventCard({
   dragHandlers?: DragHandlers
   dragStyle?: React.CSSProperties
   isDragging?: boolean
+  suppressClick?: () => boolean
 }) {
   const handleClick = (e: React.MouseEvent) => {
-    if (isDragging) {
+    if (isDragging || suppressClick?.()) {
       e.preventDefault()
       e.stopPropagation()
       return

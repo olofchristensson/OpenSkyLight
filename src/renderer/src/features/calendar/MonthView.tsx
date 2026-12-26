@@ -42,7 +42,8 @@ export function MonthView() {
     endDrag,
     cancelDrag,
     setDropTarget,
-    getDragStyles
+    getDragStyles,
+    suppressClick
   } = useEventDrag({
     onMoveEvent: (input, occ) => {
       eventMutations.update.mutate(input, {
@@ -192,7 +193,7 @@ export function MonthView() {
                         handlePointerCancel(e)
                       }}
                       onClick={(e) => {
-                        if (isDraggingThis) {
+                        if (isDraggingThis || suppressClick()) {
                           e.stopPropagation()
                           e.preventDefault()
                         }

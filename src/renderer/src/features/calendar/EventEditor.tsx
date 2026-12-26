@@ -77,6 +77,8 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
   const timeFormat = settings?.timeFormat ?? '12h'
   const lead = settings?.eventReminders.minutesBefore ?? 30
   const mutations = useEventMutations()
+  const isSaving = mutations.create.isPending || mutations.update.isPending
+  const isDeleting = mutations.remove.isPending
 
   const occ = editor.mode === 'edit' ? editor.occurrence : null
   const { data: detail } = useEventDetail(occ?.eventId ?? null)
@@ -146,6 +148,7 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
   }
 
   const save = (scope: EditScope = 'all'): void => {
+    if (isSaving) return
     if (editor.mode === 'create') {
       const t = formTimes(state)
       mutations.create.mutate(
@@ -183,6 +186,7 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
   }
 
   const doDelete = (scope: EditScope = 'all'): void => {
+    if (isDeleting) return
     mutations.remove.mutate(
       {
         id: scope === 'this' ? occ!.eventId : occ!.masterId,
@@ -194,7 +198,7 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
   }
 
   const onSaveTap = (): void => {
-    if (!valid) return
+    if (!valid || isSaving) return
     if (editor.mode === 'edit' && isRecurringSeries) setScopeAsk('save')
     else save()
   }
@@ -443,16 +447,16 @@ function EditorSheet({ editor, onClose }: { editor: Exclude<EditorState, { mode:
 
         <div className="mt-2 flex items-center gap-3">
           {editor.mode === 'edit' && !occ?.readOnly && (
-            <BigButton variant="danger" onClick={onDeleteTap}>
-              Delete
+            <BigButton variant="danger" onClick={onDeleteTap} disabled={isDeleting}>
+              {isDeleting ? 'Deleting…' : 'Delete'}
             </BigButton>
           )}
           <div className="flex-1" />
           <BigButton variant="ghost" onClick={onClose}>
             Cancel
           </BigButton>
-          <BigButton onClick={onSaveTap} disabled={!valid || occ?.readOnly} className="min-w-36">
-            Save
+          <BigButton onClick={onSaveTap} disabled={!valid || occ?.readOnly || isSaving} className="min-w-36">
+            {isSaving ? 'Saving…' : 'Save'}
           </BigButton>
         </div>
       </div>

@@ -47,7 +47,8 @@ export function WeekView() {
     endDrag,
     cancelDrag,
     setDropTarget,
-    getDragStyles
+    getDragStyles,
+    suppressClick
   } = useEventDrag({
     onMoveEvent: (input, occ) => {
       eventMutations.update.mutate(input, {
@@ -182,6 +183,7 @@ export function WeekView() {
                       }}
                       dragStyle={getDragStyles(occ)}
                       isDragging={isDraggingThis}
+                      suppressClick={suppressClick}
                     />
                   )
                 })}
