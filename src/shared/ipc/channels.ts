@@ -219,5 +219,6 @@ export const CHANNELS: Record<IpcChannel, ChannelMeta> = {
   'mealSync:connectPaprika': { schema: s.paprikaConnectSchema, parentGated: true },
   'mealSync:disconnectPaprika': { schema: null, parentGated: true },
   'mealSync:syncNow': { schema: null },
-  'mealSync:importPaprikaRecipes': { schema: null, parentGated: true, domain: 'recipes' }
+  'mealSync:importPaprikaRecipes': { schema: null, parentGated: true, domain: 'recipes' },
+  'mealSync:importMealieRecipes': { schema: null, parentGated: true, domain: 'recipes' }
 }

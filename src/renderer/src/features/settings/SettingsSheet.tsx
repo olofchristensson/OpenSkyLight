@@ -729,6 +729,12 @@ function MealieSection() {
               >
                 {mealSync.syncNow.isPending ? 'Syncing…' : 'Sync meals'}
               </BigButton>
+              <BigButton
+                onClick={() => mealSync.importMealieRecipes.mutate(undefined)}
+                disabled={mealSync.importMealieRecipes.isPending}
+              >
+                {mealSync.importMealieRecipes.isPending ? 'Importing…' : 'Import recipes'}
+              </BigButton>
               {!isActive && (
                 <BigButton
                   variant="ghost"

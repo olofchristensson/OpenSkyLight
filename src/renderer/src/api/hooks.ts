@@ -249,6 +249,10 @@ export function useMealSyncMutations() {
     importPaprikaRecipes: useInvalidatingMutation(
       () => ipcInvoke('mealSync:importPaprikaRecipes', undefined),
       keys
+    ),
+    importMealieRecipes: useInvalidatingMutation(
+      () => ipcInvoke('mealSync:importMealieRecipes', undefined),
+      keys
     )
   }
 }
