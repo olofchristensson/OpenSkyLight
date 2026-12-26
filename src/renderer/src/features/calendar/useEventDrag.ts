@@ -1,10 +1,10 @@
 import { useCallback, useRef, useState, type PointerEvent } from 'react'
 import { DateTime } from 'luxon'
 import type { OccurrenceDto, EventUpdateInput } from '@shared/types'
-import { shiftEventDays } from '@shared/dates'
+import { shiftEventDays, isoUtc } from '@shared/dates'
 import { ZONE } from '../../stores/uiStore'
 
-const DRAG_THRESHOLD_PX = 8
+export const DRAG_THRESHOLD_PX = 6
 
 export interface DragState {
   occ: OccurrenceDto
@@ -19,6 +19,8 @@ export interface DragState {
 export interface DragDropContext {
   dragging: DragState | null
   dropTargetDate: string | null
+  dropTargetMinutes: number | null
+  justFinishedDrag: boolean
 }
 
 export interface UseEventDragResult {
@@ -28,9 +30,10 @@ export interface UseEventDragResult {
   updateDrag: (e: PointerEvent) => void
   endDrag: (e: PointerEvent) => void
   cancelDrag: (e: PointerEvent) => void
-  setDropTarget: (date: string | null) => void
+  setDropTarget: (date: string | null, minutes?: number | null) => void
   getDragStyles: (occ: OccurrenceDto) => React.CSSProperties
   handleDrop: () => { input: EventUpdateInput; occ: OccurrenceDto } | null
+  suppressClick: () => boolean
 }
 
 export function useEventDrag(options: {
@@ -40,7 +43,10 @@ export function useEventDrag(options: {
   const { onMoveEvent, onCannotMove } = options
   const [dragging, setDragging] = useState<DragState | null>(null)
   const [dropTargetDate, setDropTargetDate] = useState<string | null>(null)
+  const [dropTargetMinutes, setDropTargetMinutes] = useState<number | null>(null)
+  const [justFinishedDrag, setJustFinishedDrag] = useState(false)
   const draggingRef = useRef<DragState | null>(null)
+  const justFinishedRef = useRef(false)
 
   const canDrag = useCallback((occ: OccurrenceDto): boolean => {
     return !occ.readOnly
@@ -66,6 +72,8 @@ export function useEventDrag(options: {
       started: false
     }
     draggingRef.current = state
+    justFinishedRef.current = false
+    setJustFinishedDrag(false)
     setDragging(state)
   }, [canDrag, onCannotMove])
 
@@ -86,8 +94,9 @@ export function useEventDrag(options: {
     const current = draggingRef.current
     if (!current || e.pointerId !== current.pointerId) return
 
-    if (current.started && dropTargetDate) {
-      const result = handleDropInternal(current, dropTargetDate)
+    const didDrag = current.started
+    if (didDrag && dropTargetDate) {
+      const result = handleDropInternal(current, dropTargetDate, dropTargetMinutes)
       if (result) {
         onMoveEvent(result.input, result.occ)
       }
@@ -96,7 +105,19 @@ export function useEventDrag(options: {
     draggingRef.current = null
     setDragging(null)
     setDropTargetDate(null)
-  }, [dropTargetDate, onMoveEvent])
+    setDropTargetMinutes(null)
+
+    if (didDrag) {
+      justFinishedRef.current = true
+      setJustFinishedDrag(true)
+      requestAnimationFrame(() => {
+        setTimeout(() => {
+          justFinishedRef.current = false
+          setJustFinishedDrag(false)
+        }, 50)
+      })
+    }
+  }, [dropTargetDate, dropTargetMinutes, onMoveEvent])
 
   const cancelDrag = useCallback((e: PointerEvent) => {
     const current = draggingRef.current
@@ -105,10 +126,12 @@ export function useEventDrag(options: {
     draggingRef.current = null
     setDragging(null)
     setDropTargetDate(null)
+    setDropTargetMinutes(null)
   }, [])
 
-  const setDropTarget = useCallback((date: string | null) => {
+  const setDropTarget = useCallback((date: string | null, minutes: number | null = null) => {
     setDropTargetDate(date)
+    setDropTargetMinutes(minutes)
   }, [])
 
   const getDragStyles = useCallback((occ: OccurrenceDto): React.CSSProperties => {
@@ -127,11 +150,15 @@ export function useEventDrag(options: {
   const handleDrop = useCallback((): { input: EventUpdateInput; occ: OccurrenceDto } | null => {
     const current = draggingRef.current
     if (!current || !current.started || !dropTargetDate) return null
-    return handleDropInternal(current, dropTargetDate)
-  }, [dropTargetDate])
+    return handleDropInternal(current, dropTargetDate, dropTargetMinutes)
+  }, [dropTargetDate, dropTargetMinutes])
+
+  const suppressClick = useCallback((): boolean => {
+    return justFinishedRef.current || (dragging?.started ?? false)
+  }, [dragging?.started])
 
   return {
-    context: { dragging, dropTargetDate },
+    context: { dragging, dropTargetDate, dropTargetMinutes, justFinishedDrag },
     canDrag,
     startDrag,
     updateDrag,
@@ -139,33 +166,48 @@ export function useEventDrag(options: {
     cancelDrag,
     setDropTarget,
     getDragStyles,
-    handleDrop
+    handleDrop,
+    suppressClick
   }
 }
 
 function handleDropInternal(
   drag: DragState,
-  targetDate: string
+  targetDate: string,
+  targetMinutes: number | null = null
 ): { input: EventUpdateInput; occ: OccurrenceDto } | null {
   const { occ } = drag
 
   const occStartDt = DateTime.fromISO(occ.start, { zone: 'utc' }).setZone(ZONE)
+  const occEndDt = DateTime.fromISO(occ.end, { zone: 'utc' }).setZone(ZONE)
   const originalDateKey = occStartDt.toISODate()!
+  const originalMinutes = occStartDt.hour * 60 + occStartDt.minute
 
-  if (originalDateKey === targetDate) {
+  const dateChanged = originalDateKey !== targetDate
+  const timeChanged = targetMinutes !== null && targetMinutes !== originalMinutes
+
+  if (!dateChanged && !timeChanged) {
     return null
   }
 
-  const targetDt = DateTime.fromISO(targetDate, { zone: ZONE })
-  const dayDelta = Math.round(targetDt.diff(occStartDt.startOf('day'), 'days').days)
+  let newStart: string
+  let newEnd: string
 
-  const { start: newStart, end: newEnd } = shiftEventDays(
-    occ.start,
-    occ.end,
-    dayDelta,
-    ZONE,
-    occ.allDay
-  )
+  if (targetMinutes !== null && !occ.allDay) {
+    const durationMs = occEndDt.diff(occStartDt).milliseconds
+    const targetDt = DateTime.fromISO(targetDate, { zone: ZONE })
+      .startOf('day')
+      .plus({ minutes: targetMinutes })
+    const targetEndDt = targetDt.plus({ milliseconds: durationMs })
+    newStart = isoUtc(targetDt)
+    newEnd = isoUtc(targetEndDt)
+  } else {
+    const targetDt = DateTime.fromISO(targetDate, { zone: ZONE })
+    const dayDelta = Math.round(targetDt.diff(occStartDt.startOf('day'), 'days').days)
+    const shifted = shiftEventDays(occ.start, occ.end, dayDelta, ZONE, occ.allDay)
+    newStart = shifted.start
+    newEnd = shifted.end
+  }
 
   const input: EventUpdateInput = {
     id: occ.eventId,
@@ -181,21 +223,102 @@ function handleDropInternal(
   return { input, occ }
 }
 
-export function getDayFromPointer(
-  e: PointerEvent,
-  containerRef: React.RefObject<HTMLElement | null>,
-  dayRects: Map<string, DOMRect>
-): string | null {
-  if (!containerRef.current) return null
-  
-  const x = e.clientX
-  const y = e.clientY
+export function snapToGrid(minutes: number, gridMinutes: number = 15): number {
+  return Math.round(minutes / gridMinutes) * gridMinutes
+}
 
-  for (const [dateKey, rect] of dayRects) {
-    if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
-      return dateKey
+export function getMinutesFromY(
+  y: number,
+  containerTop: number,
+  hourHeight: number
+): number {
+  const relativeY = y - containerTop
+  const rawMinutes = (relativeY / hourHeight) * 60
+  return snapToGrid(Math.max(0, Math.min(rawMinutes, 24 * 60 - 15)))
+}
+
+export interface OverlapColumn {
+  occ: OccurrenceDto
+  column: number
+  totalColumns: number
+}
+
+export function computeOverlapColumns(occurrences: OccurrenceDto[]): OverlapColumn[] {
+  if (occurrences.length === 0) return []
+
+  const sorted = [...occurrences].sort((a, b) => {
+    const aStart = DateTime.fromISO(a.start, { zone: 'utc' })
+    const bStart = DateTime.fromISO(b.start, { zone: 'utc' })
+    if (aStart < bStart) return -1
+    if (aStart > bStart) return 1
+    const aEnd = DateTime.fromISO(a.end, { zone: 'utc' })
+    const bEnd = DateTime.fromISO(b.end, { zone: 'utc' })
+    return bEnd.diff(aEnd).milliseconds
+  })
+
+  const groups: OccurrenceDto[][] = []
+  
+  for (const occ of sorted) {
+    const occStart = DateTime.fromISO(occ.start, { zone: 'utc' })
+    const occEnd = DateTime.fromISO(occ.end, { zone: 'utc' })
+    
+    let addedToGroup = false
+    for (const group of groups) {
+      const overlapsGroup = group.some((o) => {
+        const oStart = DateTime.fromISO(o.start, { zone: 'utc' })
+        const oEnd = DateTime.fromISO(o.end, { zone: 'utc' })
+        return occStart < oEnd && occEnd > oStart
+      })
+      
+      if (overlapsGroup) {
+        group.push(occ)
+        addedToGroup = true
+        break
+      }
+    }
+    
+    if (!addedToGroup) {
+      groups.push([occ])
     }
   }
 
-  return null
+  const result: OverlapColumn[] = []
+  
+  for (const group of groups) {
+    const columns: OccurrenceDto[][] = []
+    
+    for (const occ of group) {
+      const occStart = DateTime.fromISO(occ.start, { zone: 'utc' })
+      const occEnd = DateTime.fromISO(occ.end, { zone: 'utc' })
+      
+      let placed = false
+      for (let col = 0; col < columns.length; col++) {
+        const canFit = columns[col].every((o) => {
+          const oStart = DateTime.fromISO(o.start, { zone: 'utc' })
+          const oEnd = DateTime.fromISO(o.end, { zone: 'utc' })
+          return occEnd <= oStart || occStart >= oEnd
+        })
+        
+        if (canFit) {
+          columns[col].push(occ)
+          placed = true
+          break
+        }
+      }
+      
+      if (!placed) {
+        columns.push([occ])
+      }
+    }
+    
+    const totalColumns = columns.length
+    for (let col = 0; col < columns.length; col++) {
+      for (const occ of columns[col]) {
+        result.push({ occ, column: col, totalColumns })
+      }
+    }
+  }
+  
+  return result
 }
+

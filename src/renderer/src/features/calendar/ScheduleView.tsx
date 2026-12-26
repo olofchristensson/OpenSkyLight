@@ -1,11 +1,11 @@
-import { useState, useRef, useEffect, type PointerEvent } from 'react'
+import { useState, useRef, useEffect, useCallback, type PointerEvent } from 'react'
 import { DateTime } from 'luxon'
 import { useEventMutations, useSettings, useWeather } from '../../api/hooks'
 import { useUi, ZONE } from '../../stores/uiStore'
 import { occurrenceColor } from '../../lib/colors'
 import { isToday, textOn, formatTime, initials } from '../../lib/format'
 import { useCalendarData, useViewRange } from './useCalendarData'
-import { useEventDrag } from './useEventDrag'
+import { useEventDrag, computeOverlapColumns, snapToGrid, type OverlapColumn } from './useEventDrag'
 import { useToasts } from '../../stores/toastStore'
 import { useNow } from '../../lib/useNow'
 import { PlusIcon, MinusIcon } from '../../components/icons'
@@ -17,6 +17,7 @@ const HOURS = Array.from({ length: 24 }, (_, i) => i)
 const DEFAULT_START_HOUR = 7
 const MIN_HOUR_HEIGHT = 40
 const MAX_HOUR_HEIGHT = 120
+const GRID_MINUTES = 15
 
 function formatHour(hour: number, timeFormat: '12h' | '24h'): string {
   if (timeFormat === '24h') return `${hour.toString().padStart(2, '0')}:00`
@@ -26,7 +27,13 @@ function formatHour(hour: number, timeFormat: '12h' | '24h'): string {
   return `${hour - 12} PM`
 }
 
-function getOccurrencePosition(occ: OccurrenceDto, dayStart: DateTime, hourHeight: number) {
+function getOccurrencePosition(
+  occ: OccurrenceDto,
+  dayStart: DateTime,
+  hourHeight: number,
+  column: number = 0,
+  totalColumns: number = 1
+) {
   const start = DateTime.fromISO(occ.start, { zone: 'utc' }).setZone(ZONE)
   const end = DateTime.fromISO(occ.end, { zone: 'utc' }).setZone(ZONE)
   
@@ -42,7 +49,11 @@ function getOccurrencePosition(occ: OccurrenceDto, dayStart: DateTime, hourHeigh
   const top = (topMinutes / 60) * hourHeight
   const height = Math.max(((bottomMinutes - topMinutes) / 60) * hourHeight, hourHeight * 0.5)
   
-  return { top, height }
+  const columnWidth = 100 / totalColumns
+  const left = `${column * columnWidth}%`
+  const width = `calc(${columnWidth}% - 4px)`
+  
+  return { top, height, left, width }
 }
 
 function PastelEventCard({
@@ -53,7 +64,8 @@ function PastelEventCard({
   style,
   onClick,
   dragHandlers,
-  isDragging
+  isDragging,
+  suppressClick
 }: {
   occ: OccurrenceDto
   color: string
@@ -68,64 +80,61 @@ function PastelEventCard({
     onPointerCancel: (e: PointerEvent) => void
   }
   isDragging?: boolean
+  suppressClick?: () => boolean
 }) {
   const assignedPeople = occ.personIds
     .map((id) => peopleById.get(id))
     .filter((p): p is PersonDto => !!p)
   
-  const hasMultiplePeople = assignedPeople.length > 1
   const bgColor = `${color}25`
   const borderColor = color
   
-  let bgStyle: React.CSSProperties = {
+  const bgStyle: React.CSSProperties = {
     backgroundColor: bgColor,
     borderLeft: `4px solid ${borderColor}`
   }
-  
-  if (hasMultiplePeople) {
-    const stripeColors = assignedPeople.slice(0, 4).map((p) => p.color)
-    const gradientStops = stripeColors.map((c, i) => {
-      const pct = (i / stripeColors.length) * 100
-      const nextPct = ((i + 1) / stripeColors.length) * 100
-      return `${c}25 ${pct}%, ${c}25 ${nextPct}%`
-    }).join(', ')
-    bgStyle = {
-      background: `repeating-linear-gradient(135deg, ${gradientStops})`,
-      backgroundSize: '20px 20px',
-      borderLeft: `4px solid ${borderColor}`
+
+  const handleClick = (e: React.MouseEvent) => {
+    if (isDragging || suppressClick?.()) {
+      e.preventDefault()
+      e.stopPropagation()
+      return
     }
+    onClick()
   }
 
   return (
     <button
       type="button"
-      onClick={onClick}
+      onClick={handleClick}
       {...dragHandlers}
-      className={`pressable absolute left-0 right-1 overflow-hidden rounded-lg p-2 text-left shadow-sm transition-shadow hover:shadow-md ${
+      className={`pressable absolute overflow-hidden rounded-lg p-2 text-left shadow-sm transition-shadow hover:shadow-md ${
         !occ.readOnly && dragHandlers ? 'cursor-grab active:cursor-grabbing touch-none' : ''
       } ${isDragging ? 'z-50 shadow-lg opacity-80' : ''}`}
       style={{ ...bgStyle, ...style }}
     >
-      <div className="flex flex-col h-full">
+      <div className="flex flex-col h-full overflow-hidden">
         <div className="flex items-start justify-between gap-1">
-          <div className="min-w-0 flex-1">
-            <div className="text-xs font-bold" style={{ color: borderColor }}>
+          <div className="min-w-0 flex-1 overflow-hidden">
+            <div className="text-xs font-bold truncate" style={{ color: borderColor }}>
               {formatTime(occ.start, timeFormat)}
             </div>
             <div className="truncate text-sm font-bold text-ink">{occ.title}</div>
           </div>
-          <div className="flex -space-x-1">
-            {assignedPeople.slice(0, 2).map((p) => (
-              <span
-                key={p.id}
-                className="flex h-6 w-6 items-center justify-center rounded-full text-[10px] font-bold ring-2 ring-white"
-                style={{ backgroundColor: p.color, color: textOn(p.color) }}
-                title={p.name}
-              >
-                {initials(p.name).charAt(0)}
-              </span>
-            ))}
-          </div>
+          {assignedPeople.length > 0 && (
+            <div className="flex shrink-0 -space-x-1">
+              {assignedPeople.slice(0, 2).map((p) => (
+                <span
+                  key={p.id}
+                  className="flex h-5 w-5 items-center justify-center rounded-full text-[9px] font-bold ring-1 ring-white/50"
+                  style={{ backgroundColor: p.color, color: textOn(p.color) }}
+                  title={p.name}
+                >
+                  {initials(p.name).charAt(0)}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
       </div>
     </button>
@@ -232,6 +241,8 @@ export function ScheduleView() {
   
   const [hourHeight, setHourHeight] = useState(initialHourHeight)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const gridRef = useRef<HTMLDivElement>(null)
+  const dayRefs = useRef<Map<string, HTMLDivElement | null>>(new Map())
   const now = useNow()
   
   const range = useViewRange()
@@ -258,12 +269,14 @@ export function ScheduleView() {
   }
   
   const {
-    context: { dragging },
+    context: { dragging, dropTargetDate, dropTargetMinutes },
     startDrag,
     updateDrag,
     endDrag,
     cancelDrag,
-    getDragStyles
+    setDropTarget,
+    getDragStyles,
+    suppressClick
   } = useEventDrag({
     onMoveEvent: (input, occ) => {
       eventMutations.update.mutate(input, {
@@ -287,12 +300,47 @@ export function ScheduleView() {
   
   const currentTimeTop = (now.hour * 60 + now.minute) / 60 * hourHeight
   const todayKey = now.toISODate()!
+
+  const findDropTarget = useCallback((e: PointerEvent) => {
+    if (!gridRef.current) return
+    
+    const x = e.clientX
+    const y = e.clientY
+    
+    for (const [dateKey, el] of dayRefs.current) {
+      if (!el) continue
+      const rect = el.getBoundingClientRect()
+      if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+        const relativeY = y - rect.top + (scrollRef.current?.scrollTop ?? 0)
+        const rawMinutes = (relativeY / hourHeight) * 60
+        const snappedMinutes = snapToGrid(Math.max(0, Math.min(rawMinutes, 24 * 60 - GRID_MINUTES)), GRID_MINUTES)
+        setDropTarget(dateKey, snappedMinutes)
+        return
+      }
+    }
+    setDropTarget(null, null)
+  }, [hourHeight, setDropTarget])
+
+  const handlePointerMove = useCallback((e: PointerEvent) => {
+    updateDrag(e)
+    if (dragging?.started) {
+      findDropTarget(e)
+    }
+  }, [dragging?.started, updateDrag, findDropTarget])
   
   const handleSlotClick = (day: DateTime) => {
-    if (dragging?.started) return
+    if (suppressClick()) return
     const dateKey = day.toISODate()!
     openCreate(dateKey)
   }
+
+  const setDayRef = useCallback((key: string, el: HTMLDivElement | null) => {
+    if (el) {
+      dayRefs.current.set(key, el)
+    } else {
+      dayRefs.current.delete(key)
+    }
+  }, [])
 
   return (
     <div className="flex h-full flex-col">
@@ -340,11 +388,11 @@ export function ScheduleView() {
       <div
         ref={scrollRef}
         className="flex-1 overflow-y-auto"
-        onPointerMove={(e) => updateDrag(e)}
+        onPointerMove={handlePointerMove}
         onPointerUp={(e) => endDrag(e)}
         onPointerCancel={(e) => cancelDrag(e)}
       >
-        <div className="relative grid" style={{ gridTemplateColumns: `60px repeat(${days.length}, 1fr)` }}>
+        <div ref={gridRef} className="relative grid" style={{ gridTemplateColumns: `60px repeat(${days.length}, 1fr)` }}>
           <div className="sticky left-0 z-10 bg-paper">
             {HOURS.map((hour) => (
               <div
@@ -361,9 +409,23 @@ export function ScheduleView() {
             const dayKey = day.toISODate()!
             const dayOccs = (byDay.get(dayKey) ?? []).filter((o) => !o.allDay)
             const isCurrentDay = dayKey === todayKey
+            const overlapColumns = computeOverlapColumns(dayOccs)
+            const columnMap = new Map<string, OverlapColumn>()
+            for (const col of overlapColumns) {
+              columnMap.set(col.occ.key, col)
+            }
+            
+            const isDropTargetDay = dragging?.started && dropTargetDate === dayKey
+            const dropIndicatorTop = isDropTargetDay && dropTargetMinutes !== null
+              ? (dropTargetMinutes / 60) * hourHeight
+              : null
             
             return (
-              <div key={dayKey} className="relative border-l border-line/20">
+              <div
+                key={dayKey}
+                ref={(el) => setDayRef(dayKey, el)}
+                className={`relative border-l border-line/20 ${isDropTargetDay ? 'bg-ember/5' : ''}`}
+              >
                 {HOURS.map((hour) => (
                   <div
                     key={hour}
@@ -382,9 +444,23 @@ export function ScheduleView() {
                     <div className="h-0.5 flex-1 bg-ember" />
                   </div>
                 )}
+
+                {dropIndicatorTop !== null && (
+                  <div
+                    className="pointer-events-none absolute left-0 right-0 z-30 h-1 bg-ember rounded-full"
+                    style={{ top: dropIndicatorTop - 2 }}
+                  />
+                )}
                 
                 {dayOccs.map((occ) => {
-                  const { top, height } = getOccurrencePosition(occ, day, hourHeight)
+                  const colData = columnMap.get(occ.key)
+                  const { top, height, left, width } = getOccurrencePosition(
+                    occ,
+                    day,
+                    hourHeight,
+                    colData?.column ?? 0,
+                    colData?.totalColumns ?? 1
+                  )
                   const color = occurrenceColor(occ, peopleById, calendarsById)
                   const isDraggingThis = dragging?.started && dragging.occ.key === occ.key
                   
@@ -395,15 +471,16 @@ export function ScheduleView() {
                       color={color}
                       timeFormat={timeFormat}
                       peopleById={peopleById}
-                      style={{ top, height, ...getDragStyles(occ) }}
+                      style={{ top, height, left, width, ...getDragStyles(occ) }}
                       onClick={() => openEdit(occ)}
                       dragHandlers={{
                         onPointerDown: (e) => startDrag(occ, e),
-                        onPointerMove: (e) => updateDrag(e),
+                        onPointerMove: handlePointerMove,
                         onPointerUp: (e) => endDrag(e),
                         onPointerCancel: (e) => cancelDrag(e)
                       }}
                       isDragging={isDraggingThis}
+                      suppressClick={suppressClick}
                     />
                   )
                 })}
