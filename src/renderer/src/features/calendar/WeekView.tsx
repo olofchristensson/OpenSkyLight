@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useState, useRef, useCallback, type PointerEvent } from 'react'
 import { DateTime } from 'luxon'
 import { eachDay } from '@shared/dates'
-import { useMealMutations, useSettings } from '../../api/hooks'
+import { useEventMutations, useMealMutations, useSettings } from '../../api/hooks'
 import { useUi, ZONE } from '../../stores/uiStore'
 import { occurrenceColor } from '../../lib/colors'
 import { isToday } from '../../lib/format'
@@ -9,6 +9,8 @@ import { EventCard } from './EventCard'
 import { useCalendarData, useViewRange } from './useCalendarData'
 import { PlusIcon } from '../../components/icons'
 import { MealsDialog, MealStrip, useMealsForRange } from '../meals/Meals'
+import { useEventDrag } from './useEventDrag'
+import { useToasts } from '../../stores/toastStore'
 
 export function WeekView() {
   const range = useViewRange()
@@ -20,20 +22,96 @@ export function WeekView() {
   const days = eachDay(range, ZONE)
   const mealsByDay = useMealsForRange(range)
   const mealMutations = useMealMutations()
+  const eventMutations = useEventMutations()
   const [mealDate, setMealDate] = useState<string | null>(null)
+  const pushToast = useToasts((s) => s.push)
+
+  const dayRefs = useRef<Map<string, HTMLDivElement | null>>(new Map())
+  const containerRef = useRef<HTMLDivElement>(null)
+
+  const {
+    context: { dragging, dropTargetDate },
+    startDrag,
+    updateDrag,
+    endDrag,
+    cancelDrag,
+    setDropTarget,
+    getDragStyles
+  } = useEventDrag({
+    onMoveEvent: (input, occ) => {
+      eventMutations.update.mutate(input, {
+        onSuccess: () => {
+          pushToast(`Moved "${occ.title}"`)
+        }
+      })
+    },
+    onCannotMove: (occ) => {
+      pushToast(`Cannot move "${occ.title}" — it's from a read-only calendar`)
+    }
+  })
+
+  const findDayFromPointer = useCallback((e: PointerEvent): string | null => {
+    const x = e.clientX
+    const y = e.clientY
+    for (const [dateKey, el] of dayRefs.current) {
+      if (!el) continue
+      const rect = el.getBoundingClientRect()
+      if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+        return dateKey
+      }
+    }
+    return null
+  }, [])
+
+  const handlePointerMove = useCallback((e: PointerEvent) => {
+    updateDrag(e)
+    if (dragging?.started) {
+      const day = findDayFromPointer(e)
+      setDropTarget(day)
+    }
+  }, [dragging?.started, updateDrag, findDayFromPointer, setDropTarget])
+
+  const handlePointerUp = useCallback((e: PointerEvent) => {
+    endDrag(e)
+  }, [endDrag])
+
+  const handlePointerCancel = useCallback((e: PointerEvent) => {
+    cancelDrag(e)
+  }, [cancelDrag])
+
+  const setDayRef = useCallback((key: string, el: HTMLDivElement | null) => {
+    if (el) {
+      dayRefs.current.set(key, el)
+    } else {
+      dayRefs.current.delete(key)
+    }
+  }, [])
 
   return (
-    <div className="grid h-full grid-cols-7 gap-3 px-6 pb-6">
+    <div
+      ref={containerRef}
+      className="grid h-full grid-cols-7 gap-3 px-6 pb-6"
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerCancel}
+    >
       {days.map((day, i) => {
         const key = day.toISODate()!
         const occurrences = byDay.get(key) ?? []
         const today = isToday(key)
+        const isDropTarget = dragging?.started && dropTargetDate === key
+        const originalDateKey = dragging?.occ
+          ? DateTime.fromISO(dragging.occ.start, { zone: 'utc' }).setZone(ZONE).toISODate()
+          : null
+        const isOriginalDay = key === originalDateKey
+
         return (
           <div
             key={key}
-            className={`animate-rise flex min-h-0 flex-col rounded-card p-2 ${
+            ref={(el) => setDayRef(key, el)}
+            className={`animate-rise flex min-h-0 flex-col rounded-card p-2 transition-colors ${
               today ? 'bg-sun-soft shadow-card ring-2 ring-sun' : 'bg-paper-deep/40'
-            }`}
+            } ${isDropTarget && !isOriginalDay ? 'ring-2 ring-ember bg-ember/10' : ''}`}
             style={{ animationDelay: `${i * 45}ms` }}
           >
             <button
@@ -58,21 +136,32 @@ export function WeekView() {
             <div
               className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto"
               onClick={(e) => {
-                if (e.target === e.currentTarget) openCreate(key)
+                if (e.target === e.currentTarget && !dragging?.started) openCreate(key)
               }}
             >
-              {occurrences.map((occ) => (
-                <EventCard
-                  key={occ.key}
-                  occ={occ}
-                  color={occurrenceColor(occ, peopleById, calendarsById)}
-                  timeFormat={timeFormat}
-                  peopleById={peopleById}
-                  onTap={() => openEdit(occ)}
-                />
-              ))}
+              {occurrences.map((occ) => {
+                const isDraggingThis = dragging?.started && dragging.occ.key === occ.key
+                return (
+                  <EventCard
+                    key={occ.key}
+                    occ={occ}
+                    color={occurrenceColor(occ, peopleById, calendarsById)}
+                    timeFormat={timeFormat}
+                    peopleById={peopleById}
+                    onTap={() => openEdit(occ)}
+                    dragHandlers={{
+                      onPointerDown: (e) => startDrag(occ, e),
+                      onPointerMove: handlePointerMove,
+                      onPointerUp: handlePointerUp,
+                      onPointerCancel: handlePointerCancel
+                    }}
+                    dragStyle={getDragStyles(occ)}
+                    isDragging={isDraggingThis}
+                  />
+                )
+              })}
               {occurrences.length === 0 && (
-                <div className="flex-1" onClick={() => openCreate(key)} />
+                <div className="flex-1" onClick={() => !dragging?.started && openCreate(key)} />
               )}
             </div>
             <div className="mt-2">
