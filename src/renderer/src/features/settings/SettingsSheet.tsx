@@ -25,6 +25,8 @@ import {
   useRewardMutations,
   useRewards,
   useIcsMutations,
+  useMealSyncMutations,
+  useMealSyncStatus,
   usePeople,
   usePeopleMutations,
   useRecipeMutations,
@@ -695,6 +697,198 @@ function scheduleOf(recurrence: RecurrenceInput | null): ScheduleKind {
   return recurrence.freq === 'weekly' ? 'weekly' : 'daily'
 }
 
+function MealieSection() {
+  const { data: status } = useMealSyncStatus()
+  const { data: settings } = useSettings()
+  const mealSync = useMealSyncMutations()
+  const settingsMutation = useSettingsMutation()
+  const [url, setUrl] = useState('')
+  const [token, setToken] = useState('')
+
+  const configured = status?.mealieConfigured ?? false
+  const isActive = settings?.recipesMode === 'mealie'
+
+  return (
+    <div>
+      <FieldLabel>Mealie</FieldLabel>
+      <div className="rounded-2xl bg-paper-deep/50 p-4">
+        {configured ? (
+          <>
+            <p className="text-base font-semibold text-ink-soft">
+              Connected to <span className="font-bold">{status?.mealieUrl}</span>
+            </p>
+            {status?.lastSyncedAt && (
+              <p className="mt-1 text-sm font-semibold text-ink-faint">
+                Last synced: {new Date(status.lastSyncedAt).toLocaleString()}
+              </p>
+            )}
+            {status?.lastError && (
+              <p className="mt-1 text-sm font-bold text-ember-deep">{status.lastError}</p>
+            )}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <BigButton
+                onClick={() => mealSync.syncNow.mutate(undefined)}
+                disabled={mealSync.syncNow.isPending}
+              >
+                {mealSync.syncNow.isPending ? 'Syncing…' : 'Sync meals'}
+              </BigButton>
+              {!isActive && (
+                <BigButton
+                  variant="ghost"
+                  onClick={() => settingsMutation.mutate({ recipesMode: 'mealie' })}
+                >
+                  Use Mealie for meals
+                </BigButton>
+              )}
+              <BigButton variant="ghost" onClick={() => mealSync.disconnectMealie.mutate(undefined)}>
+                Disconnect
+              </BigButton>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="mb-3 text-base font-semibold text-ink-soft">
+              Sync meals and recipes from your Mealie server.
+            </p>
+            <div className="flex flex-col gap-3">
+              <OskInput
+                value={url}
+                onChange={setUrl}
+                placeholder="https://mealie.example.com"
+              />
+              <OskInput
+                value={token}
+                onChange={setToken}
+                placeholder="API token"
+              />
+              <BigButton
+                onClick={() =>
+                  mealSync.configureMealie.mutate(
+                    { url: url.trim(), token: token.trim() },
+                    {
+                      onSuccess: () => {
+                        setUrl('')
+                        setToken('')
+                      }
+                    }
+                  )
+                }
+                disabled={!url.trim() || !token.trim() || mealSync.configureMealie.isPending}
+              >
+                {mealSync.configureMealie.isPending ? 'Connecting…' : 'Connect'}
+              </BigButton>
+              {mealSync.configureMealie.isError && (
+                <p className="text-sm font-bold text-ember-deep">
+                  {mealSync.configureMealie.error.message}
+                </p>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function PaprikaSection() {
+  const { data: status } = useMealSyncStatus()
+  const { data: settings } = useSettings()
+  const mealSync = useMealSyncMutations()
+  const settingsMutation = useSettingsMutation()
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+
+  const configured = !!status?.paprikaEmail
+  const isActive = settings?.recipesMode === 'paprika'
+
+  return (
+    <div>
+      <FieldLabel>Paprika</FieldLabel>
+      <div className="rounded-2xl bg-paper-deep/50 p-4">
+        {configured ? (
+          <>
+            <p className="text-base font-semibold text-ink-soft">
+              Connected as <span className="font-bold">{status?.paprikaEmail}</span>
+            </p>
+            {status?.lastSyncedAt && (
+              <p className="mt-1 text-sm font-semibold text-ink-faint">
+                Last synced: {new Date(status.lastSyncedAt).toLocaleString()}
+              </p>
+            )}
+            {status?.lastError && (
+              <p className="mt-1 text-sm font-bold text-ember-deep">{status.lastError}</p>
+            )}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <BigButton
+                onClick={() => mealSync.syncNow.mutate(undefined)}
+                disabled={mealSync.syncNow.isPending}
+              >
+                {mealSync.syncNow.isPending ? 'Syncing…' : 'Sync meals'}
+              </BigButton>
+              <BigButton
+                onClick={() => mealSync.importPaprikaRecipes.mutate(undefined)}
+                disabled={mealSync.importPaprikaRecipes.isPending}
+              >
+                {mealSync.importPaprikaRecipes.isPending ? 'Importing…' : 'Import recipes'}
+              </BigButton>
+              {!isActive && (
+                <BigButton
+                  variant="ghost"
+                  onClick={() => settingsMutation.mutate({ recipesMode: 'paprika' })}
+                >
+                  Use Paprika for meals
+                </BigButton>
+              )}
+              <BigButton variant="ghost" onClick={() => mealSync.disconnectPaprika.mutate(undefined)}>
+                Disconnect
+              </BigButton>
+            </div>
+          </>
+        ) : (
+          <>
+            <p className="mb-3 text-base font-semibold text-ink-soft">
+              Sync meals and recipes from Paprika Recipe Manager.
+            </p>
+            <div className="flex flex-col gap-3">
+              <OskInput
+                value={email}
+                onChange={setEmail}
+                placeholder="Paprika email"
+              />
+              <OskInput
+                value={password}
+                onChange={setPassword}
+                placeholder="Password"
+              />
+              <BigButton
+                onClick={() =>
+                  mealSync.connectPaprika.mutate(
+                    { email: email.trim(), password },
+                    {
+                      onSuccess: () => {
+                        setEmail('')
+                        setPassword('')
+                      }
+                    }
+                  )
+                }
+                disabled={!email.trim() || !password || mealSync.connectPaprika.isPending}
+              >
+                {mealSync.connectPaprika.isPending ? 'Connecting…' : 'Connect'}
+              </BigButton>
+              {mealSync.connectPaprika.isError && (
+                <p className="text-sm font-bold text-ember-deep">
+                  {mealSync.connectPaprika.error.message}
+                </p>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
 function MealsTab() {
   const { data: recipes = [] } = useRecipes()
   const recipeMutations = useRecipeMutations()
@@ -734,6 +928,8 @@ function MealsTab() {
 
   return (
     <div className="flex flex-col gap-6">
+      <MealieSection />
+      <PaprikaSection />
       <div>
         <FieldLabel>Recipes</FieldLabel>
         <p className="mb-2 text-sm font-semibold text-ink-faint">

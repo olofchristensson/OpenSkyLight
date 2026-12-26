@@ -48,6 +48,7 @@ import { broadcast } from './bus'
 import type { GroceriesService } from '../services/groceriesService'
 import type { ReceiptService } from '../services/receiptService'
 import type { GroceryDealsService } from '../services/groceryDealsService'
+import type { MealSync } from '../sync/mealSync'
 
 export interface Services {
   settings: SettingsService
@@ -87,6 +88,7 @@ export interface Services {
   groceries: GroceriesService
   receipts: ReceiptService
   deals: GroceryDealsService
+  mealSync: MealSync
 }
 
 interface ChannelEntry {
@@ -232,6 +234,17 @@ export function buildChannelTable(services: Services, version: string): ChannelT
   )
   handle('sync:now', () => services.syncManager.syncNow())
   handle('sync:getStatus', () => services.syncManager.getStatus())
+
+  handle('mealSync:getStatus', () => services.mealSync.getStatus())
+  handle('mealSync:configureMealie', (req) => {
+    services.mealSync.setMealieUrl(req.url)
+    services.mealSync.setMealieToken(req.token)
+  })
+  handle('mealSync:disconnectMealie', () => services.mealSync.disconnectMealie())
+  handle('mealSync:connectPaprika', (req) => services.mealSync.connectPaprika(req))
+  handle('mealSync:disconnectPaprika', () => services.mealSync.disconnectPaprika())
+  handle('mealSync:syncNow', () => services.mealSync.syncNow())
+  handle('mealSync:importPaprikaRecipes', () => services.mealSync.pullPaprikaRecipes())
 
   handle('chores:list', () => services.chores.list())
   handle('chores:create', (req) => services.chores.create(req))

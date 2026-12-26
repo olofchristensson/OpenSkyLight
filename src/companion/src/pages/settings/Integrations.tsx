@@ -403,3 +403,177 @@ export function BackupCard() {
     </Card>
   )
 }
+
+export function MealieCard() {
+  const queryClient = useQueryClient()
+  const status = useQuery({
+    queryKey: ['mealSync'],
+    queryFn: () => rpc('mealSync:getStatus', undefined)
+  })
+  const settings = useQuery({
+    queryKey: ['settings'],
+    queryFn: () => rpc('settings:getAll', undefined)
+  })
+  const [note, setNote] = useState<string | null>(null)
+  const disconnect = useMutation({
+    mutationFn: () => rpc('mealSync:disconnectMealie', undefined),
+    onSuccess: () => {
+      setNote('Disconnected')
+      void queryClient.invalidateQueries({ queryKey: ['mealSync'] })
+    }
+  })
+  const sync = useMutation({
+    mutationFn: () => rpc('mealSync:syncNow', undefined),
+    onSuccess: (res) => {
+      setNote(res.changed ? 'Meals synced!' : 'No changes')
+      void queryClient.invalidateQueries({ queryKey: ['meals'] })
+    },
+    onError: (err: Error) => setNote(err.message)
+  })
+  const setMode = useMutation({
+    mutationFn: (mode: 'local' | 'mealie' | 'paprika') =>
+      rpc('settings:set', { patch: { recipesMode: mode } }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['settings'] })
+      void queryClient.invalidateQueries({ queryKey: ['mealSync'] })
+    }
+  })
+  return (
+    <Card>
+      <SectionLabel>Mealie</SectionLabel>
+      <p className="text-sm font-semibold text-ink-faint">
+        {status.data?.mealieConfigured
+          ? `Connected to ${status.data.mealieUrl}`
+          : 'Sync meals and recipes from your Mealie server.'}
+      </p>
+      {status.data?.lastError && (
+        <p className="mt-1 text-sm font-bold text-ember-deep">{status.data.lastError}</p>
+      )}
+      <Form
+        fields={[
+          { key: 'url', placeholder: 'https://mealie.example.com' },
+          { key: 'token', placeholder: 'API token', secret: true }
+        ]}
+        submit={status.data?.mealieConfigured ? 'Reconnect' : 'Connect'}
+        note={note}
+        onSubmit={async (v) => {
+          await rpc('mealSync:configureMealie', { url: v.url!, token: v.token! })
+          setNote('Connected')
+          void queryClient.invalidateQueries({ queryKey: ['mealSync'] })
+        }}
+      />
+      {status.data?.mealieConfigured && (
+        <div className="mt-2 flex gap-2">
+          <PrimaryButton onClick={() => sync.mutate()} disabled={sync.isPending}>
+            Sync now
+          </PrimaryButton>
+          {settings.data?.recipesMode !== 'mealie' && (
+            <PrimaryButton onClick={() => setMode.mutate('mealie')}>
+              Use Mealie for meals
+            </PrimaryButton>
+          )}
+          <GhostButton onClick={() => disconnect.mutate()}>Disconnect</GhostButton>
+        </div>
+      )}
+      {status.data?.lastSyncedAt && (
+        <p className="mt-1 text-xs text-ink-faint">
+          Last synced: {new Date(status.data.lastSyncedAt).toLocaleString()}
+        </p>
+      )}
+    </Card>
+  )
+}
+
+export function PaprikaCard() {
+  const queryClient = useQueryClient()
+  const status = useQuery({
+    queryKey: ['mealSync'],
+    queryFn: () => rpc('mealSync:getStatus', undefined)
+  })
+  const settings = useQuery({
+    queryKey: ['settings'],
+    queryFn: () => rpc('settings:getAll', undefined)
+  })
+  const [note, setNote] = useState<string | null>(null)
+  const disconnect = useMutation({
+    mutationFn: () => rpc('mealSync:disconnectPaprika', undefined),
+    onSuccess: () => {
+      setNote('Disconnected')
+      void queryClient.invalidateQueries({ queryKey: ['mealSync'] })
+    }
+  })
+  const sync = useMutation({
+    mutationFn: () => rpc('mealSync:syncNow', undefined),
+    onSuccess: (res) => {
+      setNote(res.changed ? 'Meals synced!' : 'No changes')
+      void queryClient.invalidateQueries({ queryKey: ['meals'] })
+    },
+    onError: (err: Error) => setNote(err.message)
+  })
+  const importRecipes = useMutation({
+    mutationFn: () => rpc('mealSync:importPaprikaRecipes', undefined),
+    onSuccess: (res) => {
+      setNote(`Imported ${res.imported} recipes`)
+      void queryClient.invalidateQueries({ queryKey: ['recipes'] })
+    },
+    onError: (err: Error) => setNote(err.message)
+  })
+  const setMode = useMutation({
+    mutationFn: (mode: 'local' | 'mealie' | 'paprika') =>
+      rpc('settings:set', { patch: { recipesMode: mode } }),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['settings'] })
+      void queryClient.invalidateQueries({ queryKey: ['mealSync'] })
+    }
+  })
+  return (
+    <Card>
+      <SectionLabel>Paprika</SectionLabel>
+      <p className="text-sm font-semibold text-ink-faint">
+        {status.data?.paprikaEmail
+          ? `Connected as ${status.data.paprikaEmail}`
+          : 'Sync meals and recipes from Paprika Recipe Manager.'}
+      </p>
+      {status.data?.lastError && (
+        <p className="mt-1 text-sm font-bold text-ember-deep">{status.data.lastError}</p>
+      )}
+      <Form
+        fields={[
+          { key: 'email', placeholder: 'Paprika email' },
+          { key: 'password', placeholder: 'Password', secret: true }
+        ]}
+        submit={status.data?.paprikaEmail ? 'Reconnect' : 'Connect'}
+        note={note}
+        onSubmit={async (v) => {
+          const res = await rpc('mealSync:connectPaprika', {
+            email: v.email!,
+            password: v.password!
+          })
+          setNote(`Connected as ${res.email}`)
+          void queryClient.invalidateQueries({ queryKey: ['mealSync'] })
+        }}
+      />
+      {status.data?.paprikaEmail && (
+        <div className="mt-2 flex flex-wrap gap-2">
+          <PrimaryButton onClick={() => sync.mutate()} disabled={sync.isPending}>
+            Sync meals
+          </PrimaryButton>
+          <PrimaryButton onClick={() => importRecipes.mutate()} disabled={importRecipes.isPending}>
+            Import recipes
+          </PrimaryButton>
+          {settings.data?.recipesMode !== 'paprika' && (
+            <PrimaryButton onClick={() => setMode.mutate('paprika')}>
+              Use Paprika for meals
+            </PrimaryButton>
+          )}
+          <GhostButton onClick={() => disconnect.mutate()}>Disconnect</GhostButton>
+        </div>
+      )}
+      {status.data?.lastSyncedAt && (
+        <p className="mt-1 text-xs text-ink-faint">
+          Last synced: {new Date(status.data.lastSyncedAt).toLocaleString()}
+        </p>
+      )}
+    </Card>
+  )
+}

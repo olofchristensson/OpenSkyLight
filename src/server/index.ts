@@ -47,6 +47,7 @@ import { createCalDavAuth } from '../main/sync/caldavAuth'
 import { createCalDavSync } from '../main/sync/caldavSync'
 import { createOutboxWorker } from '../main/sync/outboxWorker'
 import { createIcsSync } from '../main/sync/icsSync'
+import { createMealSync } from '../main/sync/mealSync'
 import { createSyncManager } from '../main/sync/scheduler'
 import { createWebServer } from './webServer'
 import { getProtocolHandler } from './electronStub'
@@ -175,11 +176,28 @@ const outbox = createOutboxWorker({
   onConflict: (title) => broadcast('push:syncConflict', { title })
 })
 const icsSync = createIcsSync({ db, deviceTz })
+const mealSync = createMealSync({
+  db,
+  settings,
+  deviceTz,
+  encryptSecret: (plain) => Buffer.from(`plain:${plain}`, 'utf8').toString('base64'),
+  decryptSecret: (encoded) => {
+    try {
+      const buf = Buffer.from(encoded, 'base64')
+      const asString = buf.toString('utf8')
+      if (asString.startsWith('plain:')) return asString.slice(6)
+      return null
+    } catch {
+      return null
+    }
+  }
+})
 const syncManager = createSyncManager({
   db,
   caldav: caldavSync,
   webdav: webdavService,
   immich: immichService,
+  meals: mealSync,
   backup: {
     autoBackup: () => backupService.autoBackup(webdavService.backupStore())
   },
@@ -280,7 +298,8 @@ const services: Services = {
   companion,
   groceries: groceriesService,
   deals: dealsService,
-  receipts: receiptService
+  receipts: receiptService,
+  mealSync
 }
 channelTable = buildChannelTable(services, version)
 

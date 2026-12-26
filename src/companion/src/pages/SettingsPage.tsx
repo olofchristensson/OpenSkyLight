@@ -12,6 +12,8 @@ import {
   CaldavCard,
   CamerasCard,
   IcsCard,
+  MealieCard,
+  PaprikaCard,
   UnifiCard,
   WebdavCard,
   ImmichCard
@@ -311,6 +313,8 @@ export function SettingsPage() {
 
       <CaldavCard />
       <IcsCard />
+      <MealieCard />
+      <PaprikaCard />
       <CamerasCard />
       <UnifiCard />
       <AiCard />

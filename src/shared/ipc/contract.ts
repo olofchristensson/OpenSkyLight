@@ -29,6 +29,7 @@ import type {
   ListDto,
   ListItemDto,
   ListKind,
+  MealSyncStatusDto,
   MessageCreateInput,
   MessageDto,
   StreakDto,
@@ -441,6 +442,21 @@ export type IpcContract = {
   }
   'deals:getCategories': { req: void; res: { name: string; count: number }[] }
   'deals:matchRecipes': { req: void; res: RecipeDealScore[] }
+
+  /** Get the status of Mealie/Paprika meal sync integration. */
+  'mealSync:getStatus': { req: void; res: MealSyncStatusDto }
+  /** Configure Mealie connection (URL + API token). */
+  'mealSync:configureMealie': { req: { url: string; token: string }; res: void }
+  /** Disconnect Mealie (clears token). */
+  'mealSync:disconnectMealie': { req: void; res: void }
+  /** Connect to Paprika with email/password (exchanges for token). */
+  'mealSync:connectPaprika': { req: { email: string; password: string }; res: { email: string } }
+  /** Disconnect Paprika (clears token). */
+  'mealSync:disconnectPaprika': { req: void; res: void }
+  /** Trigger a manual sync of meals from the configured provider. */
+  'mealSync:syncNow': { req: void; res: { changed: boolean } }
+  /** Import recipes from Paprika into the local recipe library. */
+  'mealSync:importPaprikaRecipes': { req: void; res: { imported: number } }
 }
 
 export type IpcChannel = keyof IpcContract
@@ -457,6 +473,7 @@ export const ALLOWED_CHANNEL_PREFIXES = [
   'caldav:',
   'ics:',
   'sync:',
+  'mealSync:',
   'weather:',
   'auth:',
   'chores:',

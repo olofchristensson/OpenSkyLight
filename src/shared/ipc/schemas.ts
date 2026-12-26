@@ -209,7 +209,9 @@ export const settingsPatchSchema = z.object({
       companion: z.object({ enabled: z.boolean(), port: z.number().int().min(1024).max(65535) }).optional(),
       syncIntervalMinutes: z.number().int().min(5).max(1440).optional(),
       routinesDisplay: z.enum(['all', 'current']).optional(),
-      groceries: z.object({ storeBaseUrl: z.string().trim().max(500) }).optional()
+      groceries: z.object({ storeBaseUrl: z.string().trim().max(500) }).optional(),
+      recipesMode: z.enum(['local', 'mealie', 'paprika']).optional(),
+      mealieUrl: z.string().trim().max(2000).optional()
     })
     .strict()
 })
@@ -548,6 +550,16 @@ export const copyListSchema = z.object({ format: z.enum(['text', 'csv']) })
 export const copyTextSchema = z.object({ text: z.string().max(20_000_000) })
 
 export const citySearchSchema = z.object({ query: z.string().trim().min(2).max(80) })
+
+export const mealieConfigSchema = z.object({
+  url: z.string().trim().min(8).max(2000),
+  token: z.string().min(1).max(2000)
+})
+
+export const paprikaConnectSchema = z.object({
+  email: z.string().trim().email().max(200),
+  password: z.string().min(1).max(200)
+})
 
 export const pinVerifySchema = z.object({ pin: z.string().regex(/^\d{4,8}$/) })
 

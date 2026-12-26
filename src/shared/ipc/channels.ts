@@ -225,5 +225,13 @@ export const CHANNELS: Record<IpcChannel, ChannelMeta> = {
   'deals:refreshNow': { schema: null, domain: 'deals' },
   'deals:getOffers': { schema: s.dealsGetOffersSchema },
   'deals:getCategories': { schema: null },
-  'deals:matchRecipes': { schema: null }
+  'deals:matchRecipes': { schema: null },
+
+  'mealSync:getStatus': { schema: null },
+  'mealSync:configureMealie': { schema: s.mealieConfigSchema, parentGated: true },
+  'mealSync:disconnectMealie': { schema: null, parentGated: true },
+  'mealSync:connectPaprika': { schema: s.paprikaConnectSchema, parentGated: true },
+  'mealSync:disconnectPaprika': { schema: null, parentGated: true },
+  'mealSync:syncNow': { schema: null },
+  'mealSync:importPaprikaRecipes': { schema: null, parentGated: true, domain: 'recipes' }
 }

@@ -215,6 +215,44 @@ export function useImmichMutations() {
   }
 }
 
+export function useMealSyncStatus() {
+  return useQuery({
+    queryKey: ['mealSyncStatus'],
+    queryFn: () => ipcInvoke('mealSync:getStatus', undefined),
+    staleTime: 30_000
+  })
+}
+
+export function useMealSyncMutations() {
+  const keys = [['mealSyncStatus'], ['meals'], ['recipes']]
+  return {
+    configureMealie: useInvalidatingMutation(
+      (input: { url: string; token: string }) => ipcInvoke('mealSync:configureMealie', input),
+      keys
+    ),
+    disconnectMealie: useInvalidatingMutation(
+      () => ipcInvoke('mealSync:disconnectMealie', undefined),
+      keys
+    ),
+    connectPaprika: useInvalidatingMutation(
+      (input: { email: string; password: string }) => ipcInvoke('mealSync:connectPaprika', input),
+      keys
+    ),
+    disconnectPaprika: useInvalidatingMutation(
+      () => ipcInvoke('mealSync:disconnectPaprika', undefined),
+      keys
+    ),
+    syncNow: useInvalidatingMutation(
+      () => ipcInvoke('mealSync:syncNow', undefined),
+      keys
+    ),
+    importPaprikaRecipes: useInvalidatingMutation(
+      () => ipcInvoke('mealSync:importPaprikaRecipes', undefined),
+      keys
+    )
+  }
+}
+
 export function useSyncNow() {
   return useInvalidatingMutation(() => ipcInvoke('sync:now', undefined), [['syncStatus']])
 }
