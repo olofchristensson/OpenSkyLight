@@ -475,7 +475,7 @@ export function useListMutations() {
     ),
     remove: useInvalidatingMutation((input: { id: string }) => ipcInvoke('lists:delete', input), keys),
     addItem: useInvalidatingMutation(
-      (input: { listId: string; text: string }) => ipcInvoke('listItems:add', input),
+      (input: { listId: string; text: string; sectionId?: string | null }) => ipcInvoke('listItems:add', input),
       keys
     ),
     toggleItem: useInvalidatingMutation((input: { id: string }) => ipcInvoke('listItems:toggle', input), keys),
@@ -483,7 +483,20 @@ export function useListMutations() {
     clearChecked: useInvalidatingMutation(
       (input: { listId: string }) => ipcInvoke('listItems:clearChecked', input),
       keys
-    )
+    ),
+    moveItem: useInvalidatingMutation(
+      (input: { itemId: string; sectionId: string | null }) => ipcInvoke('listItems:move', input),
+      keys
+    ),
+    addSection: useInvalidatingMutation(
+      (input: { listId: string; name: string }) => ipcInvoke('listSections:add', input),
+      keys
+    ),
+    updateSection: useInvalidatingMutation(
+      (input: { id: string; name: string }) => ipcInvoke('listSections:update', input),
+      keys
+    ),
+    removeSection: useInvalidatingMutation((input: { id: string }) => ipcInvoke('listSections:delete', input), keys)
   }
 }
 

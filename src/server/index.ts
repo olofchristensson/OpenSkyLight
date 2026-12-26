@@ -43,6 +43,7 @@ import { createGroceryDealsService } from '../main/services/groceryDealsService'
 import { createReceiptService } from '../main/services/receiptService'
 import { createMealPlannerService } from '../main/services/mealPlannerService'
 import { createStoreExportService } from '../main/services/storeExportService'
+import { createMagicImportService } from '../main/services/magicImportService'
 import { AppError } from '../main/services/errors'
 import { createBirdNetService } from '../main/services/birdnetService'
 import { createCalDavAuth } from '../main/sync/caldavAuth'
@@ -305,7 +306,8 @@ const services: Services = {
   receipts: receiptService,
   mealSync,
   mealPlanner: mealPlannerService,
-  storeExport: storeExportService
+  storeExport: storeExportService,
+  magicImport: createMagicImportService({ ai: aiService })
 }
 channelTable = buildChannelTable(services, version)
 

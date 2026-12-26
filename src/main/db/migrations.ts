@@ -419,6 +419,19 @@ const MIGRATIONS: string[] = [
   CREATE INDEX IF NOT EXISTS idx_swedish_offers_store ON swedish_offers(store_id);
   CREATE INDEX IF NOT EXISTS idx_swedish_offers_category ON swedish_offers(category);
   CREATE INDEX IF NOT EXISTS idx_swedish_offers_valid ON swedish_offers(valid_from, valid_to);
+  `,
+  // 016 — List sections: named groupings inside any list (Skylight-style "Add section").
+  // Fully backward compatible — existing items have section_id NULL and show as unsectioned.
+  `
+  CREATE TABLE list_sections (
+    id TEXT PRIMARY KEY,
+    list_id TEXT NOT NULL REFERENCES lists(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX idx_list_sections_list ON list_sections(list_id);
+  ALTER TABLE list_items ADD COLUMN section_id TEXT REFERENCES list_sections(id) ON DELETE SET NULL;
   `
 ]
 

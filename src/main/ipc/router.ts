@@ -51,6 +51,7 @@ import type { GroceryDealsService } from '../services/groceryDealsService'
 import type { MealSync } from '../sync/mealSync'
 import type { MealPlannerService } from '../services/mealPlannerService'
 import type { StoreExportService } from '../services/storeExportService'
+import type { MagicImportService } from '../services/magicImportService'
 
 export interface Services {
   settings: SettingsService
@@ -93,6 +94,7 @@ export interface Services {
   mealSync: MealSync
   mealPlanner: MealPlannerService
   storeExport: StoreExportService
+  magicImport: MagicImportService
 }
 
 interface ChannelEntry {
@@ -297,10 +299,14 @@ export function buildChannelTable(services: Services, version: string): ChannelT
   handle('lists:create', (req) => services.lists.create(req))
   handle('lists:update', (req) => services.lists.update(req))
   handle('lists:delete', (req) => services.lists.remove(req.id))
-  handle('listItems:add', (req) => services.lists.addItem(req.listId, req.text))
+  handle('listItems:add', (req) => services.lists.addItem(req.listId, req.text, req.sectionId))
   handle('listItems:toggle', (req) => services.lists.toggleItem(req.id))
   handle('listItems:delete', (req) => services.lists.removeItem(req.id))
   handle('listItems:clearChecked', (req) => services.lists.clearChecked(req.listId))
+  handle('listItems:move', (req) => services.lists.moveItemToSection(req.itemId, req.sectionId))
+  handle('listSections:add', (req) => services.lists.addSection(req.listId, req.name))
+  handle('listSections:update', (req) => services.lists.updateSection(req.id, req.name))
+  handle('listSections:delete', (req) => services.lists.removeSection(req.id))
 
   handle('meals:getRange', (req) => services.meals.getRange(req.start, req.end))
   handle('meals:set', (req) => services.meals.set(req.date, req.slot, req))
@@ -409,6 +415,7 @@ export function buildChannelTable(services: Services, version: string): ChannelT
   handle('ai:importEvents', async (req) => ({
     drafts: await services.ai.importEvents(req)
   }))
+  handle('magicImport:parse', (req) => services.magicImport.parse(req))
   handle('backup:exportToFile', async () => {
     const file = services.backup.exportBackup()
     const path = `openskylight-backup-${DateTime.now().toFormat('yyyyMMdd-HHmm')}.json`

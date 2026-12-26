@@ -280,9 +280,22 @@ export const lists = sqliteTable('lists', {
   deletedAt: text('deleted_at')
 })
 
+export const listSections = sqliteTable(
+  'list_sections',
+  {
+    id: text('id').primaryKey(),
+    listId: text('list_id').notNull().references(() => lists.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    sortOrder: integer('sort_order').notNull().default(0),
+    createdAt: text('created_at').notNull()
+  },
+  (t) => [index('idx_list_sections_list').on(t.listId)]
+)
+
 export const listItems = sqliteTable('list_items', {
   id: text('id').primaryKey(),
   listId: text('list_id').notNull().references(() => lists.id),
+  sectionId: text('section_id').references(() => listSections.id, { onDelete: 'set null' }),
   text: text('text').notNull(),
   checked: integer('checked', { mode: 'boolean' }).notNull().default(false),
   checkedAt: text('checked_at'),

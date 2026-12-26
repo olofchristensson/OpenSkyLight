@@ -1,7 +1,7 @@
 import { useMemo, useRef, useState } from 'react'
 import { DateTime } from 'luxon'
-import type { AiEventDraft, CalendarDto, EventPatch, OccurrenceDto, RecurrenceInput } from '@shared/types'
-import { useAiImport, useBalances, useCalendars, useEventMutations, useOccurrences, usePeople } from '../api/hooks'
+import type { AiEventDraft, CalendarDto, EventPatch, MagicImportCandidate, OccurrenceDto, RecurrenceInput } from '@shared/types'
+import { useBalances, useCalendars, useEventMutations, useLists, useMagicImport, useOccurrences, usePeople, useListMutations } from '../api/hooks'
 import { uploadPhoto } from '../api/client'
 import { Card, EmptyNote, GhostButton, PersonAvatar, PrimaryButton, SectionLabel, TextInput } from '../components/ui'
 
@@ -246,7 +246,7 @@ export function CalendarPage() {
         <PrimaryButton onClick={startNew} disabled={calendars.filter((c) => !c.readOnly).length === 0}>
           + New event
         </PrimaryButton>
-        <GhostButton onClick={() => setAiOpen(true)}>✨ AI import</GhostButton>
+        <GhostButton onClick={() => setAiOpen(true)}>✨ Magic Import</GhostButton>
         <GhostButton onClick={() => photoInputRef.current?.click()}>📷 Photo</GhostButton>
         <input
           ref={photoInputRef}
@@ -611,11 +611,16 @@ function WeeklyDigest() {
 }
 
 function AiImportSheet({ onClose, onConfirm }: { onClose: () => void; onConfirm: (draft: AiEventDraft) => void }) {
-  const ai = useAiImport()
+  const magicImport = useMagicImport()
+  const { data: lists = [] } = useLists()
+  const listMutations = useListMutations()
   const [text, setText] = useState('')
   const [images, setImages] = useState<string[]>([])
-  const [drafts, setDrafts] = useState<AiEventDraft[] | null>(null)
+  const [candidates, setCandidates] = useState<MagicImportCandidate[] | null>(null)
+  const [parseMethod, setParseMethod] = useState<'ai' | 'local' | null>(null)
+  const [warnings, setWarnings] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
+  const [importedCount, setImportedCount] = useState(0)
   const fileRef = useRef<HTMLInputElement>(null)
 
   const attach = async (files: FileList | null): Promise<void> => {
@@ -633,74 +638,177 @@ function AiImportSheet({ onClose, onConfirm }: { onClose: () => void; onConfirm:
 
   const run = (): void => {
     const tz = DateTime.local().zoneName ?? 'UTC'
-    ai.mutate(
+    magicImport.mutate(
       { text, images, tz },
       {
         onSuccess: (res) => {
           setError(null)
-          setDrafts(res.drafts)
+          setCandidates(res.candidates)
+          setParseMethod(res.parseMethod)
+          setWarnings(res.warnings)
         },
         onError: (err: Error) => setError(err.message)
       }
     )
   }
 
+  const toggleCandidate = (index: number): void => {
+    setCandidates((prev) =>
+      prev?.map((c, i) => (i === index ? { ...c, selected: !c.selected } : c)) ?? null
+    )
+  }
+
+  const importSelected = (): void => {
+    if (!candidates) return
+    const selected = candidates.filter((c) => c.selected)
+    let count = 0
+
+    for (const candidate of selected) {
+      if (candidate.type === 'event' && candidate.date) {
+        onConfirm({
+          title: candidate.title,
+          date: candidate.date,
+          startTime: candidate.startTime ?? null,
+          endTime: candidate.endTime ?? null,
+          allDay: candidate.allDay ?? !candidate.startTime,
+          location: null,
+          description: null,
+          repeat: null,
+          note: candidate.note ?? null
+        })
+        count++
+      } else if (candidate.type === 'listItem') {
+        const targetList = lists.find((l) =>
+          l.name.toLowerCase().includes(candidate.targetList?.toLowerCase() ?? '') ||
+          l.kind === 'grocery' && candidate.targetList?.toLowerCase().includes('grocer')
+        ) ?? lists[0]
+        if (targetList) {
+          listMutations.addItem.mutate({ listId: targetList.id, text: candidate.title })
+          count++
+        }
+      }
+    }
+
+    setImportedCount((prev) => prev + count)
+    setCandidates((prev) => prev?.filter((c) => !c.selected) ?? null)
+  }
+
+  const selectedCount = candidates?.filter((c) => c.selected).length ?? 0
+
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-black/40 p-3" onClick={onClose}>
-      <Card className="w-full max-w-lg">
-        <div onClick={(e) => e.stopPropagation()} className="flex flex-col gap-3">
-          <SectionLabel>AI import — paste text or attach photos</SectionLabel>
-          <textarea
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            placeholder="Paste an email or schedule text…"
-            className="min-h-24 w-full rounded-xl border border-line bg-paper p-3 text-base font-semibold outline-none placeholder:text-ink-faint focus:border-ember"
-          />
-          {error && <p className="text-sm font-bold text-ember-deep">{error}</p>}
-          <div className="flex gap-2">
-            <GhostButton onClick={() => fileRef.current?.click()} disabled={images.length >= 5}>
-              Attach ({images.length}/5)
-            </GhostButton>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/png,image/jpeg,image/webp,application/pdf"
-              multiple
-              className="hidden"
-              onChange={(e) => {
-                void attach(e.target.files)
-                e.target.value = ''
-              }}
-            />
-            <span className="flex-1" />
-            <PrimaryButton onClick={run} disabled={(!text.trim() && images.length === 0) || ai.isPending}>
-              {ai.isPending ? 'Thinking…' : 'Find events'}
-            </PrimaryButton>
-          </div>
-          {drafts !== null && (
-            <div className="flex max-h-80 flex-col gap-2 overflow-y-auto">
-              {drafts.length === 0 && <EmptyNote>No events found.</EmptyNote>}
-              {drafts.map((d, i) => (
-                <div key={i} className="rounded-xl bg-paper-deep p-3">
-                  <div className="font-bold">{d.title}</div>
-                  <div className="text-sm font-bold text-ink-faint">
-                    {d.date}
-                    {d.allDay ? ' · all day' : ` · ${d.startTime ?? ''}–${d.endTime ?? ''}`}
-                    {d.repeat ? ` · repeats ${d.repeat}` : ''}
-                  </div>
-                  {d.note && <div className="mt-1 text-sm font-semibold text-ember-deep">⚠ {d.note}</div>}
-                  <div className="mt-2 flex gap-2">
-                    <GhostButton onClick={() => setDrafts((prev) => (prev ?? []).filter((x) => x !== d))}>
-                      Discard
-                    </GhostButton>
-                    <span className="flex-1" />
-                    <PrimaryButton onClick={() => { onConfirm(d); setDrafts((prev) => (prev ?? []).filter((x) => x !== d)) }}>
-                      Add
-                    </PrimaryButton>
-                  </div>
-                </div>
-              ))}
-              {drafts.length === 0 && <GhostButton onClick={onClose}>Done</GhostButton>}
+      <Card className="w-full max-w-lg max-h-[85vh] overflow-hidden flex flex-col">
+        <div onClick={(e) => e.stopPropagation()} className="flex flex-col gap-3 overflow-hidden">
+          <SectionLabel>✨ Magic Import</SectionLabel>
+          <p className="text-sm font-semibold text-ink-faint">
+            Paste text from an email, school schedule, or shopping list. You can also attach photos of printed schedules or flyers.
+          </p>
+
+          {!candidates && (
+            <>
+              <textarea
+                value={text}
+                onChange={(e) => setText(e.target.value)}
+                placeholder="Paste an email, schedule, or list…"
+                className="min-h-28 w-full rounded-xl border border-line bg-paper p-3 text-base font-semibold outline-none placeholder:text-ink-faint focus:border-ember"
+              />
+              {error && <p className="text-sm font-bold text-ember-deep">{error}</p>}
+              <div className="flex flex-wrap gap-2">
+                <GhostButton onClick={() => fileRef.current?.click()} disabled={images.length >= 5}>
+                  📷 Attach ({images.length}/5)
+                </GhostButton>
+                <input
+                  ref={fileRef}
+                  type="file"
+                  accept="image/png,image/jpeg,image/webp,application/pdf"
+                  multiple
+                  className="hidden"
+                  onChange={(e) => {
+                    void attach(e.target.files)
+                    e.target.value = ''
+                  }}
+                />
+                {images.length > 0 && (
+                  <GhostButton onClick={() => setImages([])}>Clear attachments</GhostButton>
+                )}
+                <span className="flex-1" />
+                <PrimaryButton onClick={run} disabled={(!text.trim() && images.length === 0) || magicImport.isPending}>
+                  {magicImport.isPending ? 'Parsing…' : 'Parse'}
+                </PrimaryButton>
+              </div>
+            </>
+          )}
+
+          {candidates !== null && (
+            <div className="flex flex-col gap-2 overflow-hidden">
+              {parseMethod === 'local' && (
+                <p className="text-xs font-bold text-ink-faint bg-paper-deep rounded-lg px-2 py-1">
+                  📍 Using local parser{warnings.length > 0 && ` — ${warnings[0]}`}
+                </p>
+              )}
+              {parseMethod === 'ai' && (
+                <p className="text-xs font-bold text-ember bg-ember-pale rounded-lg px-2 py-1">
+                  ✨ Parsed with AI
+                </p>
+              )}
+
+              <div className="flex max-h-64 flex-col gap-2 overflow-y-auto">
+                {candidates.length === 0 && <EmptyNote>No items found — try different text.</EmptyNote>}
+                {candidates.map((c, i) => (
+                  <button
+                    key={i}
+                    type="button"
+                    onClick={() => toggleCandidate(i)}
+                    className={`rounded-xl p-3 text-left transition ${
+                      c.selected ? 'bg-ember-pale' : 'bg-paper-deep opacity-60'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className={`text-lg ${c.selected ? 'opacity-100' : 'opacity-40'}`}>
+                        {c.type === 'event' ? '📅' : c.type === 'listItem' ? '📝' : '🍳'}
+                      </span>
+                      <span className={`flex-1 font-bold ${c.selected ? '' : 'line-through'}`}>
+                        {c.title}
+                      </span>
+                      <span className={`w-5 h-5 rounded-full border-2 flex items-center justify-center ${
+                        c.selected ? 'border-ember bg-ember text-white' : 'border-ink-faint'
+                      }`}>
+                        {c.selected && '✓'}
+                      </span>
+                    </div>
+                    {c.type === 'event' && (
+                      <div className="mt-1 text-sm font-semibold text-ink-faint">
+                        {c.date ?? 'No date'}
+                        {c.allDay ? ' · all day' : c.startTime ? ` · ${c.startTime}${c.endTime ? `–${c.endTime}` : ''}` : ''}
+                        {c.personName && ` · ${c.personName}`}
+                      </div>
+                    )}
+                    {c.type === 'listItem' && c.targetList && (
+                      <div className="mt-1 text-sm font-semibold text-ink-faint">
+                        → {c.targetList}
+                      </div>
+                    )}
+                    {c.note && (
+                      <div className="mt-1 text-sm font-semibold text-ember-deep">⚠ {c.note}</div>
+                    )}
+                  </button>
+                ))}
+              </div>
+
+              {importedCount > 0 && (
+                <p className="text-sm font-bold text-sage-deep">✓ Imported {importedCount} item{importedCount !== 1 && 's'}</p>
+              )}
+
+              <div className="flex gap-2">
+                <GhostButton onClick={() => { setCandidates(null); setWarnings([]); setParseMethod(null) }}>
+                  ← Back
+                </GhostButton>
+                <span className="flex-1" />
+                <GhostButton onClick={onClose}>Done</GhostButton>
+                <PrimaryButton onClick={importSelected} disabled={selectedCount === 0}>
+                  Import {selectedCount} item{selectedCount !== 1 && 's'}
+                </PrimaryButton>
+              </div>
             </div>
           )}
         </div>

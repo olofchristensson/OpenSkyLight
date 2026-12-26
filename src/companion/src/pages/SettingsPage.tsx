@@ -6,6 +6,7 @@ import { useSettings, useSettingsPatch } from '../api/hooks'
 import { normalizeStoreBaseUrl } from '@shared/groceries/frys'
 import { rpc } from '../api/client'
 import { Card, ChipRow, GhostButton, PrimaryButton, SectionLabel, TextInput, TimeInput, Toggle } from '../components/ui'
+import { PwaInstallBanner } from '../components/PwaInstallPrompt'
 import {
   AiCard,
   BackupCard,
@@ -66,6 +67,7 @@ export function SettingsPage() {
 
   return (
     <div className="flex flex-col gap-4 pb-6">
+      <PwaInstallBanner />
       <FamilyCard />
 
       <Card>

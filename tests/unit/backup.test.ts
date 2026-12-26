@@ -98,6 +98,7 @@ describe('backup validation', () => {
         messages: [],
         lists: [],
         list_items: [],
+        list_sections: [],
         recipes: [],
         meal_slots: [],
         meal_slot_people: [],

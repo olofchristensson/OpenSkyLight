@@ -54,6 +54,7 @@ import { createReceiptService } from './services/receiptService'
 import { createGroceryDealsService } from './services/groceryDealsService'
 import { createMealPlannerService } from './services/mealPlannerService'
 import { createStoreExportService } from './services/storeExportService'
+import { createMagicImportService } from './services/magicImportService'
 
 // Test harnesses point this at a temp dir so smoke runs never touch real data
 if (process.env.OSL_USER_DATA) {
@@ -341,7 +342,8 @@ app.whenReady().then(() => {
       deals: groceryDealsService,
       mealSync,
       mealPlanner: mealPlannerService,
-      storeExport: storeExportService
+      storeExport: storeExportService,
+      magicImport: createMagicImportService({ ai: aiService })
     }
     channelTable = buildChannelTable(services, app.getVersion())
     registerIpcHandlers(services, channelTable)
