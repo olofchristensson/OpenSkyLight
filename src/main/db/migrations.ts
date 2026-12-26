@@ -375,6 +375,50 @@ const MIGRATIONS: string[] = [
   DROP TABLE chore_completions;
   ALTER TABLE chore_completions_new RENAME TO chore_completions;
   CREATE INDEX idx_completions_chore_date ON chore_completions(chore_id, due_date);
+  `,
+  // 015 — Swedish grocery stores and weekly offers from Matpriskollen (Phase 3).
+  // Uses IF NOT EXISTS so that the migration is idempotent — a database that
+  // somehow already has the tables (e.g. dev environment) won't fail.
+  `
+  CREATE TABLE IF NOT EXISTS swedish_stores (
+    id TEXT PRIMARY KEY,
+    store_key TEXT NOT NULL,
+    name TEXT NOT NULL,
+    chain TEXT NOT NULL,
+    lat REAL NOT NULL,
+    lon REAL NOT NULL,
+    enabled INTEGER NOT NULL DEFAULT 1,
+    last_synced_at TEXT,
+    last_error TEXT,
+    created_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_swedish_stores_key ON swedish_stores(store_key);
+
+  CREATE TABLE IF NOT EXISTS swedish_offers (
+    id TEXT PRIMARY KEY,
+    store_id TEXT NOT NULL REFERENCES swedish_stores(id) ON DELETE CASCADE,
+    store_key TEXT NOT NULL,
+    store_name TEXT NOT NULL,
+    product_name TEXT NOT NULL,
+    brand TEXT,
+    volume TEXT,
+    price_text TEXT NOT NULL,
+    comparison_price TEXT,
+    regular_price TEXT,
+    discount_percent INTEGER,
+    condition TEXT,
+    requires_membership INTEGER NOT NULL DEFAULT 0,
+    origin TEXT,
+    category TEXT NOT NULL,
+    sub_category TEXT,
+    valid_from TEXT NOT NULL,
+    valid_to TEXT NOT NULL,
+    keywords TEXT NOT NULL,
+    fetched_at TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS idx_swedish_offers_store ON swedish_offers(store_id);
+  CREATE INDEX IF NOT EXISTS idx_swedish_offers_category ON swedish_offers(category);
+  CREATE INDEX IF NOT EXISTS idx_swedish_offers_valid ON swedish_offers(valid_from, valid_to);
   `
 ]
 

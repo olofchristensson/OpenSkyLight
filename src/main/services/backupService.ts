@@ -40,7 +40,9 @@ export const BACKUP_TABLES = [
   'meal_slot_people',
   'chore_links',
   'pantry_items',
-  'shopping_items'
+  'shopping_items',
+  'swedish_stores',
+  'swedish_offers'
 ] as const
 
 /** Raw settings keys that are safe to move between machines. */

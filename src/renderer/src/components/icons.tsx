@@ -230,3 +230,18 @@ export const ChefHatIcon = (p: IconProps) => (
     <path d="M6 17h12" />
   </svg>
 )
+
+export const TagIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <path d="M12 2l9 9v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-9l9-9z" />
+    <circle cx="9" cy="9" r="1.5" fill="currentColor" />
+  </svg>
+)
+
+export const CalendarPlusIcon = (p: IconProps) => (
+  <svg {...base(p)}>
+    <rect x="3" y="4" width="18" height="18" rx="2" />
+    <path d="M16 2v4M8 2v4M3 10h18" />
+    <path d="M12 14v4M10 16h4" />
+  </svg>
+)

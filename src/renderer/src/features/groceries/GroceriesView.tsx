@@ -1,11 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { GroceryOffer, PantryItemDto, ReceiptScanDto, ReceiptScanResultDto, ShoppingItemDto } from '@shared/types'
+import type { GroceryOffer, PantryItemDto, ReceiptScanDto, ReceiptScanResultDto, ShoppingItemDto, RecipeDealScore, WillysCartPreviewDto } from '@shared/types'
 import type { ParsedReceiptItem } from '@shared/groceries/receiptParse'
 import { normalizeItemName, parseSpokenItem } from '@shared/groceries/normalize'
 import { parseVoiceCommand, type VoiceCommand } from '@shared/groceries/voice'
 import { frysSearchUrl } from '@shared/groceries/frys'
 import { matchIngredientToOffer } from '@shared/groceries/swedishDeals'
-import { useGroceries, useGroceriesMutations, useReceipts, useSettings, useDealsOffers } from '../../api/hooks'
+import { SWEDISH_CHAINS } from '@shared/types'
+import { useGroceries, useGroceriesMutations, useReceipts, useSettings, useDealsOffers, useDealsState, useDealsCategories, useMatchedRecipes, useStoreExportConfigs, useWillysMutations, useRecipes } from '../../api/hooks'
 import { ipcInvoke } from '../../api/client'
 import { useToasts } from '../../stores/toastStore'
 import { BigButton, Dialog, FieldLabel, IconButton, SegmentedControl } from '../../components/ui'
@@ -20,7 +21,9 @@ import {
   ReceiptIcon,
   SearchIcon,
   TrashIcon,
-  XIcon
+  XIcon,
+  CartIcon,
+  TagIcon
 } from '../../components/icons'
 import { createVoiceController } from '../../lib/voice'
 import { local } from '../../lib/format'
@@ -127,13 +130,17 @@ function OrderTab({
   lowStock,
   storeBaseUrl,
   onScan,
-  itemDeals
+  itemDeals,
+  willysEnabled,
+  onOpenWillys
 }: {
   shopping: ShoppingItemDto[]
   lowStock: PantryItemDto[]
   storeBaseUrl: string
   onScan: () => void
   itemDeals: Map<string, GroceryOffer>
+  willysEnabled: boolean
+  onOpenWillys: () => void
 }) {
   const mutations = useGroceriesMutations()
   const pushToast = useToasts((s) => s.push)
@@ -182,6 +189,13 @@ function OrderTab({
             <ReceiptIcon size={20} /> Scan receipt
           </span>
         </BigButton>
+        {willysEnabled && unchecked.length > 0 && (
+          <BigButton variant="ghost" onClick={onOpenWillys}>
+            <span className="flex items-center gap-2">
+              <CartIcon size={20} /> Skicka till Willys
+            </span>
+          </BigButton>
+        )}
         {checked.length > 0 && (
           <BigButton variant="ghost" onClick={() => mutations.shoppingClear.mutate(undefined)}>
             Clear {checked.length} done
@@ -639,6 +653,449 @@ function ReceiptsTab() {
   )
 }
 
+function chainColor(chain: string): string {
+  const found = SWEDISH_CHAINS.find((c) => c.name.toLowerCase() === chain.toLowerCase())
+  return found?.color ?? '#6B7280'
+}
+
+function OfferCard({ offer }: { offer: GroceryOffer }) {
+  return (
+    <div className="flex items-start gap-3 rounded-xl border border-line/60 bg-card px-3 py-2.5 shadow-card">
+      <div
+        className="mt-0.5 h-8 w-8 shrink-0 rounded-lg"
+        style={{ backgroundColor: chainColor(offer.storeName.split(' ')[0] ?? '') }}
+      >
+        <span className="flex h-full items-center justify-center text-xs font-black text-white">
+          {offer.storeName.charAt(0)}
+        </span>
+      </div>
+      <div className="min-w-0 flex-1">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <div className="text-base font-bold leading-tight">
+              {offer.brand ? `${offer.brand} ` : ''}{offer.productName}
+            </div>
+            {offer.volume && (
+              <div className="text-sm font-semibold text-ink-faint">{offer.volume}</div>
+            )}
+          </div>
+          <div className="text-right">
+            <div className="text-base font-black text-ember">{offer.priceText}</div>
+            {offer.discountPercent && (
+              <div className="text-sm font-bold text-sage-deep">-{offer.discountPercent}%</div>
+            )}
+          </div>
+        </div>
+        <div className="mt-1 flex flex-wrap items-center gap-2 text-xs font-semibold text-ink-faint">
+          <span>{offer.storeName}</span>
+          {offer.comparisonPrice && <span>jmf {offer.comparisonPrice}</span>}
+          {offer.regularPrice && <span>ord. {offer.regularPrice}</span>}
+        </div>
+        {offer.condition && (
+          <div className="mt-1 text-xs font-semibold text-amber-700">{offer.condition}</div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function MatchedRecipeCard({
+  score,
+  onAddToOrder
+}: {
+  score: RecipeDealScore
+  onAddToOrder: () => void
+}) {
+  return (
+    <div className="rounded-xl border border-line/60 bg-card px-4 py-3 shadow-card">
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="text-lg font-bold">{score.recipeTitle}</div>
+          <div className="mt-1 flex flex-wrap gap-2">
+            <span className="rounded-full bg-sage-deep/20 px-2.5 py-0.5 text-xs font-bold text-sage-deep">
+              {score.coveragePercent}% matchade
+            </span>
+            {score.estimatedSavingsPercent > 0 && (
+              <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-700">
+                ~{score.estimatedSavingsPercent}% rabatt
+              </span>
+            )}
+            {score.bestStore && (
+              <span className="rounded-full bg-paper-deep px-2.5 py-0.5 text-xs font-semibold text-ink-faint">
+                {score.bestStore}
+              </span>
+            )}
+          </div>
+        </div>
+        <BigButton variant="ghost" onClick={onAddToOrder}>
+          <span className="flex items-center gap-1.5">
+            <PlusIcon size={16} /> Lägg till
+          </span>
+        </BigButton>
+      </div>
+      {score.matches.length > 0 && (
+        <div className="mt-2 flex flex-wrap gap-1.5">
+          {score.matches.slice(0, 5).map((m, i) => (
+            <span
+              key={i}
+              className="rounded-lg bg-paper-deep px-2 py-0.5 text-xs font-semibold"
+              title={`${m.offer.productName} @ ${m.offer.storeName}: ${m.offer.priceText}`}
+            >
+              {m.ingredientText.slice(0, 20)}{m.ingredientText.length > 20 ? '…' : ''}
+            </span>
+          ))}
+          {score.matches.length > 5 && (
+            <span className="text-xs font-semibold text-ink-faint">
+              +{score.matches.length - 5} till
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function DealsTab() {
+  const { data: dealsState } = useDealsState()
+  const { data: categories = [] } = useDealsCategories()
+  const { data: matchedRecipes = [] } = useMatchedRecipes()
+  const { data: recipes = [] } = useRecipes()
+  const groceriesMutations = useGroceriesMutations()
+  const pushToast = useToasts((s) => s.push)
+
+  const [viewMode, setViewMode] = useState<'deals' | 'recipes'>('deals')
+  const [selectedCategory, setSelectedCategory] = useState<string | null>(null)
+  const [selectedStore, setSelectedStore] = useState<string | null>(null)
+  const [search, setSearch] = useState('')
+
+  const { data: offers = [] } = useDealsOffers({
+    storeIds: selectedStore ? [selectedStore] : undefined,
+    categories: selectedCategory ? [selectedCategory] : undefined,
+    search: search.trim() || undefined
+  })
+
+  const stores = dealsState?.stores.filter((s) => s.enabled) ?? []
+
+  const handleAddRecipeToOrder = (recipeId: string) => {
+    const recipe = recipes.find((r) => r.id === recipeId)
+    if (!recipe) return
+
+    const ingredients = recipe.ingredients ?? []
+    for (const ing of ingredients) {
+      const parsed = parseSpokenItem(ing)
+      groceriesMutations.shoppingAdd.mutate({
+        name: parsed.rest,
+        quantity: parsed.quantity,
+        unit: parsed.unit
+      })
+    }
+    pushToast(`Lade till ${ingredients.length} ingredienser från "${recipe.title}"`)
+  }
+
+  if (!dealsState || stores.length === 0) {
+    return (
+      <div className="flex flex-col items-center justify-center py-12 text-center">
+        <TagIcon size={48} className="mb-3 text-ink-faint" />
+        <h2 className="mb-2 text-xl font-bold">Inga butiker valda</h2>
+        <p className="mb-4 text-base font-semibold text-ink-faint">
+          Lägg till butiker i Inställningar → Meals för att se erbjudanden.
+        </p>
+      </div>
+    )
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+      <div className="flex gap-2">
+        <button
+          type="button"
+          onClick={() => setViewMode('deals')}
+          className={`pressable flex-1 rounded-xl px-4 py-2.5 text-sm font-bold ${
+            viewMode === 'deals' ? 'bg-ember text-white' : 'bg-paper-deep text-ink-soft'
+          }`}
+        >
+          Veckans fynd ({dealsState.offerCount})
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode('recipes')}
+          className={`pressable flex-1 rounded-xl px-4 py-2.5 text-sm font-bold ${
+            viewMode === 'recipes' ? 'bg-ember text-white' : 'bg-paper-deep text-ink-soft'
+          }`}
+        >
+          Matchade recept ({matchedRecipes.length})
+        </button>
+      </div>
+
+      {viewMode === 'deals' ? (
+        <>
+          <div className="flex flex-wrap gap-2">
+            <select
+              value={selectedStore ?? ''}
+              onChange={(e) => setSelectedStore(e.target.value || null)}
+              className="min-h-11 rounded-xl border border-line bg-card px-3 text-sm font-bold"
+            >
+              <option value="">Alla butiker</option>
+              {stores.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+            <select
+              value={selectedCategory ?? ''}
+              onChange={(e) => setSelectedCategory(e.target.value || null)}
+              className="min-h-11 rounded-xl border border-line bg-card px-3 text-sm font-bold"
+            >
+              <option value="">Alla kategorier</option>
+              {categories.map((c) => (
+                <option key={c.name} value={c.name}>
+                  {c.name} ({c.count})
+                </option>
+              ))}
+            </select>
+          </div>
+          <OskInput
+            value={search}
+            onChange={setSearch}
+            placeholder="Sök erbjudanden…"
+            className="min-h-12 text-base"
+          />
+          <div className="flex flex-col gap-2">
+            {offers.length === 0 ? (
+              <p className="py-4 text-center text-base font-semibold text-ink-faint">
+                Inga erbjudanden matchar filtret
+              </p>
+            ) : (
+              offers.slice(0, 50).map((offer) => (
+                <OfferCard key={offer.id} offer={offer} />
+              ))
+            )}
+            {offers.length > 50 && (
+              <p className="text-center text-sm font-semibold text-ink-faint">
+                Visar 50 av {offers.length} erbjudanden
+              </p>
+            )}
+          </div>
+        </>
+      ) : (
+        <div className="flex flex-col gap-3">
+          {matchedRecipes.length === 0 ? (
+            <p className="py-4 text-center text-base font-semibold text-ink-faint">
+              Inga recept matchar veckans erbjudanden. Lägg till recept i Recipes för att se matchningar.
+            </p>
+          ) : (
+            matchedRecipes.map((score) => (
+              <MatchedRecipeCard
+                key={score.recipeId}
+                score={score}
+                onAddToOrder={() => handleAddRecipeToOrder(score.recipeId)}
+              />
+            ))
+          )}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function WillysCartPreviewModal({
+  preview,
+  onClose,
+  onSuccess
+}: {
+  preview: WillysCartPreviewDto
+  onClose: () => void
+  onSuccess?: () => void
+}) {
+  const willysMutations = useWillysMutations()
+  const pushToast = useToasts((s) => s.push)
+  const [items, setItems] = useState(preview.items)
+  const [status, setStatus] = useState<'preview' | 'adding' | 'success' | 'error'>('preview')
+  const [errorMessage, setErrorMessage] = useState('')
+
+  const selectedItems = items.filter((i) => i.selected && i.matchedProduct)
+  const estimatedTotal = selectedItems.reduce((sum, i) => {
+    if (i.matchedProduct) {
+      return sum + i.matchedProduct.priceValue * Math.ceil(i.quantity)
+    }
+    return sum
+  }, 0)
+
+  const toggleItem = (index: number) => {
+    setItems((prev) =>
+      prev.map((item, i) => (i === index ? { ...item, selected: !item.selected } : item))
+    )
+  }
+
+  const selectAlternative = (itemIndex: number, productCode: string) => {
+    setItems((prev) =>
+      prev.map((item, i) => {
+        if (i !== itemIndex) return item
+        const alt = item.alternativeProducts?.find((p) => p.code === productCode)
+        if (!alt) return item
+        return {
+          ...item,
+          matchedProduct: alt,
+          alternativeProducts: [
+            ...(item.matchedProduct ? [item.matchedProduct] : []),
+            ...(item.alternativeProducts?.filter((p) => p.code !== productCode) ?? [])
+          ]
+        }
+      })
+    )
+  }
+
+  const handleAddToCart = async () => {
+    setStatus('adding')
+    try {
+      const toAdd = selectedItems.map((item) => ({
+        productCode: item.matchedProduct!.code,
+        quantity: Math.ceil(item.quantity)
+      }))
+      const result = await willysMutations.addToCart.mutateAsync({ items: toAdd, confirmed: true })
+      if (result.success) {
+        setStatus('success')
+        pushToast(`Lade till ${toAdd.length} varor i Willys-varukorgen`)
+        onSuccess?.()
+      } else {
+        setStatus('error')
+        setErrorMessage(result.errors.join(', ') || 'Något gick fel')
+      }
+    } catch (err) {
+      setStatus('error')
+      setErrorMessage(err instanceof Error ? err.message : 'Okänt fel')
+    }
+  }
+
+  if (status === 'success') {
+    return (
+      <Dialog open onClose={onClose} title="Klart!">
+        <div className="flex flex-col items-center gap-4 py-6 text-center">
+          <div className="flex h-16 w-16 items-center justify-center rounded-full bg-sage-deep/20 text-sage-deep">
+            <CheckIcon size={32} />
+          </div>
+          <h2 className="text-xl font-semibold text-sage-deep">
+            Tillagt i Willys-varukorgen!
+          </h2>
+          <p className="text-ink-soft">
+            {selectedItems.length} varor har lagts till i din varukorg på willys.se
+          </p>
+          <BigButton onClick={onClose}>Stäng</BigButton>
+        </div>
+      </Dialog>
+    )
+  }
+
+  return (
+    <Dialog open onClose={onClose} title="Willys-varukorg">
+      <div className="flex flex-col gap-4">
+        <div className="flex items-center gap-3">
+          <div
+            className="flex h-10 w-10 items-center justify-center rounded-lg font-bold text-white"
+            style={{ backgroundColor: '#e3000b' }}
+          >
+            W
+          </div>
+          <div>
+            <span className="text-base font-bold">{selectedItems.length} av {items.length} varor valda</span>
+            <p className="text-sm text-ink-faint">Uppskattat pris: {estimatedTotal.toFixed(2)} kr</p>
+          </div>
+        </div>
+
+        <div className="max-h-96 overflow-y-auto space-y-2">
+          {items.map((item, index) => (
+            <div
+              key={index}
+              className={`rounded-xl border p-3 ${item.selected && item.matchedProduct ? 'border-sage-deep/40 bg-sage-deep/5' : item.matchedProduct ? 'border-line bg-card' : 'border-ember-soft/60 bg-ember-soft/10'}`}
+            >
+              <div className="flex items-start gap-3">
+                {item.matchedProduct && (
+                  <button
+                    type="button"
+                    onClick={() => toggleItem(index)}
+                    className={`pressable mt-1 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 ${item.selected ? 'border-ember bg-ember text-white' : 'border-line bg-transparent'}`}
+                  >
+                    {item.selected && <CheckIcon size={14} />}
+                  </button>
+                )}
+                <div className="min-w-0 flex-1">
+                  <p className="font-semibold">{item.ingredientName}</p>
+                  <p className="text-xs text-ink-faint">
+                    Sökt: "{item.searchQuery}" • Antal: {Math.ceil(item.quantity)}
+                  </p>
+
+                  {item.matchedProduct ? (
+                    <div className="mt-2 flex items-center gap-2 rounded-lg bg-card p-2">
+                      {item.matchedProduct.imageUrl && (
+                        <img src={item.matchedProduct.imageUrl} alt="" className="h-10 w-10 object-contain" />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium">{item.matchedProduct.name}</p>
+                        <p className="text-xs text-ink-faint">{item.matchedProduct.manufacturer} • {item.matchedProduct.displayVolume}</p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-semibold">{item.matchedProduct.price}</p>
+                        {item.matchedProduct.savingsAmount && (
+                          <p className="text-xs text-sage-deep">Spara {item.matchedProduct.savingsAmount}</p>
+                        )}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="mt-2 rounded-lg bg-ember-soft/30 p-2 text-sm text-ember-deep">
+                      Ingen matchning hittades på Willys
+                    </div>
+                  )}
+
+                  {item.alternativeProducts && item.alternativeProducts.length > 0 && (
+                    <div className="mt-2 border-t border-line pt-2">
+                      <p className="mb-1 text-xs text-ink-faint">Alternativ:</p>
+                      <div className="flex flex-wrap gap-1">
+                        {item.alternativeProducts.slice(0, 3).map((alt) => (
+                          <button
+                            key={alt.code}
+                            type="button"
+                            onClick={() => selectAlternative(index, alt.code)}
+                            className="pressable truncate rounded-lg bg-paper-deep px-2 py-1 text-xs"
+                            title={`${alt.name} - ${alt.price}`}
+                          >
+                            {alt.name.slice(0, 20)}... {alt.price}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        {preview.unmatchedItems.length > 0 && (
+          <div className="rounded-lg bg-ember-soft/30 p-3 text-sm text-ember-deep">
+            <strong>{preview.unmatchedItems.length} varor</strong> kunde inte matchas
+            automatiskt och ingår inte i varukorgen.
+          </div>
+        )}
+
+        {status === 'error' && (
+          <div className="rounded-lg bg-ember-soft/30 p-3 text-sm text-ember-deep">{errorMessage}</div>
+        )}
+
+        <div className="flex justify-end gap-2 border-t border-line pt-4">
+          <BigButton variant="ghost" onClick={onClose}>Avbryt</BigButton>
+          <BigButton
+            onClick={handleAddToCart}
+            disabled={selectedItems.length === 0 || status === 'adding'}
+          >
+            {status === 'adding' ? 'Lägger till...' : `Lägg i Willys-varukorgen (${selectedItems.length})`}
+          </BigButton>
+        </div>
+      </div>
+    </Dialog>
+  )
+}
+
 function findDealForItem(itemName: string, offers: GroceryOffer[]): GroceryOffer | null {
   if (offers.length === 0) return null
   const match = matchIngredientToOffer(itemName, offers)
@@ -649,17 +1106,24 @@ export function GroceriesView() {
   const { data: state } = useGroceries()
   const { data: settings } = useSettings()
   const { data: offers = [] } = useDealsOffers()
+  const { data: storeConfigs } = useStoreExportConfigs()
   const mutations = useGroceriesMutations()
+  const willysMutations = useWillysMutations()
   const pushToast = useToasts((s) => s.push)
-  const [tab, setTab] = useState<'order' | 'pantry' | 'receipts'>('order')
+  const [tab, setTab] = useState<'order' | 'pantry' | 'receipts' | 'fynd'>('order')
   const [listening, setListening] = useState(false)
   const [transcript, setTranscript] = useState('')
+  const [willysPreview, setWillysPreview] = useState<WillysCartPreviewDto | null>(null)
+  const [loadingWillys, setLoadingWillys] = useState(false)
   const voiceRef = useRef(createVoiceController())
 
   const pantry = state?.pantry ?? []
   const shopping = state?.shopping ?? []
   const lowStock = state?.lowStock ?? []
   const storeBaseUrl = settings?.groceries.storeBaseUrl ?? 'https://www.kroger.com'
+
+  const willysConfig = storeConfigs?.find((c) => c.storeId === 'willys')
+  const willysEnabled = willysConfig?.hasCredentials && willysConfig?.cartExportEnabled
 
   const itemDeals = useMemo(() => {
     const map = new Map<string, GroceryOffer>()
@@ -670,6 +1134,26 @@ export function GroceriesView() {
     }
     return map
   }, [shopping, offers])
+
+  const handleOpenWillys = async (): Promise<void> => {
+    const unchecked = shopping.filter((i) => !i.checked)
+    if (unchecked.length === 0) return
+
+    setLoadingWillys(true)
+    try {
+      const ingredients = unchecked.map((item) => ({
+        name: item.name,
+        quantity: item.quantity,
+        unit: item.unit
+      }))
+      const preview = await willysMutations.prepareCart.mutateAsync({ ingredients })
+      setWillysPreview(preview)
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to prepare Willys cart')
+    } finally {
+      setLoadingWillys(false)
+    }
+  }
 
   const runCommand = (cmd: VoiceCommand): void => {
     switch (cmd.type) {
@@ -683,7 +1167,7 @@ export function GroceriesView() {
         if (existing) mutations.pantryUpdate.mutate({ id: existing.id, quantity: 0 })
         else mutations.pantryAdd.mutate({ name: cmd.item, quantity: 0, minQuantity: 1 })
         mutations.shoppingAdd.mutate({ name: cmd.item, quantity: 1, note: 'out' })
-        pushToast(`Marked “${cmd.item}” as out and added it to the order`)
+        pushToast(`Marked "${cmd.item}" as out and added it to the order`)
         break
       }
       case 'used': {
@@ -692,7 +1176,7 @@ export function GroceriesView() {
         if (existing) {
           mutations.pantryAdjust.mutate({ id: existing.id, delta: -cmd.quantity })
           pushToast(`Used ${itemLabel(cmd.item, cmd.quantity, cmd.unit)} — ${existing.name} now ${formatQty(Math.max(0, existing.quantity - cmd.quantity))}`)
-        } else pushToast(`No “${cmd.item}” in the pantry to use`)
+        } else pushToast(`No "${cmd.item}" in the pantry to use`)
         break
       }
       case 'bought':
@@ -725,10 +1209,10 @@ export function GroceriesView() {
         break
       case 'scanReceipt':
         setTab('receipts')
-        pushToast('Tap “Scan receipt” on the Receipts tab')
+        pushToast('Tap "Scan receipt" on the Receipts tab')
         break
       case 'unknown':
-        pushToast(`Didn't catch that: “${cmd.text}”`)
+        pushToast(`Didn't catch that: "${cmd.text}"`)
         break
     }
   }
@@ -765,12 +1249,16 @@ export function GroceriesView() {
           options={[
             { value: 'order', label: 'Order' },
             { value: 'pantry', label: 'Pantry' },
-            { value: 'receipts', label: 'Receipts' }
+            { value: 'receipts', label: 'Receipts' },
+            { value: 'fynd', label: 'Fynd' }
           ]}
         />
         <div className="flex-1" />
         {listening && transcript && (
-          <span className="max-w-72 truncate rounded-full bg-paper-deep px-3 py-1.5 text-sm font-bold text-ink-soft">“{transcript}”</span>
+          <span className="max-w-72 truncate rounded-full bg-paper-deep px-3 py-1.5 text-sm font-bold text-ink-soft">"{transcript}"</span>
+        )}
+        {loadingWillys && (
+          <span className="text-sm font-semibold text-ink-faint">Söker produkter...</span>
         )}
         <IconButton
           label={listening ? 'Stop listening' : 'Voice command'}
@@ -782,10 +1270,27 @@ export function GroceriesView() {
       </div>
 
       {tab === 'order' && (
-        <OrderTab shopping={shopping} lowStock={lowStock} storeBaseUrl={storeBaseUrl} onScan={() => setTab('receipts')} itemDeals={itemDeals} />
+        <OrderTab
+          shopping={shopping}
+          lowStock={lowStock}
+          storeBaseUrl={storeBaseUrl}
+          onScan={() => setTab('receipts')}
+          itemDeals={itemDeals}
+          willysEnabled={!!willysEnabled}
+          onOpenWillys={handleOpenWillys}
+        />
       )}
       {tab === 'pantry' && <PantryTab pantry={pantry} />}
       {tab === 'receipts' && <ReceiptsTab />}
+      {tab === 'fynd' && <DealsTab />}
+
+      {willysPreview && (
+        <WillysCartPreviewModal
+          preview={willysPreview}
+          onClose={() => setWillysPreview(null)}
+          onSuccess={() => setWillysPreview(null)}
+        />
+      )}
     </div>
   )
 }

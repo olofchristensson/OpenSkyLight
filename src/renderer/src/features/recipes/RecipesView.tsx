@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import type { RecipeDto } from '@shared/types'
+import type { RecipeDto, WeeklyMealPlanDto, PlannedMealDto, MealSlotKind } from '@shared/types'
 import { normalizeItemName } from '@shared/groceries/normalize'
-import { useRecipeMutations, useRecipes, useGroceries, useGroceriesMutations } from '../../api/hooks'
+import { DateTime } from 'luxon'
+import { useRecipeMutations, useRecipes, useGroceries, useGroceriesMutations, useMealPreferences, useMealPlannerMutations } from '../../api/hooks'
 import { ipcInvoke } from '../../api/client'
 import { BigButton, Dialog, FieldLabel } from '../../components/ui'
 import { OskInput } from '../../components/Osk'
@@ -14,7 +15,8 @@ import {
   PlayIcon,
   PlusIcon,
   TrashIcon,
-  XIcon
+  XIcon,
+  CalendarPlusIcon
 } from '../../components/icons'
 import { useToasts } from '../../stores/toastStore'
 import { useUi } from '../../stores/uiStore'
@@ -557,6 +559,264 @@ function AddRecipeDialog({
   )
 }
 
+// ── Meal Planner Modal ───────────────────────────────────────────────────
+
+const SLOT_LABELS: Record<MealSlotKind, string> = {
+  breakfast: 'Frukost',
+  lunch: 'Lunch',
+  dinner: 'Middag',
+  snack: 'Mellanmål'
+}
+
+const SLOT_COLORS: Record<MealSlotKind, string> = {
+  breakfast: '#FFB224',
+  lunch: '#46A758',
+  dinner: '#D95B3A',
+  snack: '#6E56CF'
+}
+
+function formatDate(isoDate: string): string {
+  const dt = DateTime.fromISO(isoDate)
+  return dt.toFormat('cccc d/M', { locale: 'sv' })
+}
+
+function MealPlannerModal({
+  open,
+  onClose,
+  recipes
+}: {
+  open: boolean
+  onClose: () => void
+  recipes: RecipeDto[]
+}) {
+  const { data: prefs } = useMealPreferences()
+  const mutations = useMealPlannerMutations()
+  const pushToast = useToasts((s) => s.push)
+
+  const [plan, setPlan] = useState<WeeklyMealPlanDto | null>(null)
+  const [generating, setGenerating] = useState(false)
+  const [approving, setApproving] = useState(false)
+  const [swappingMeal, setSwappingMeal] = useState<string | null>(null)
+
+  const today = DateTime.now()
+  const nextMonday = today.plus({ days: ((8 - today.weekday) % 7) || 7 })
+  const weekStart = nextMonday.toISODate()!
+
+  const handleGenerate = async (useAi: boolean) => {
+    setGenerating(true)
+    try {
+      const result = await mutations.generatePlan.mutateAsync({
+        weekStart,
+        slots: ['dinner'],
+        useAi
+      })
+      setPlan(result)
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to generate meal plan')
+    } finally {
+      setGenerating(false)
+    }
+  }
+
+  const handleSwap = async (meal: PlannedMealDto) => {
+    if (!plan) return
+    setSwappingMeal(`${meal.date}-${meal.slot}`)
+    try {
+      const alternative = await mutations.swapMeal.mutateAsync({
+        currentRecipeId: meal.recipeId,
+        date: meal.date,
+        slot: meal.slot,
+        excludeRecipeIds: plan.meals.map((m) => m.recipeId)
+      })
+      if (alternative) {
+        setPlan({
+          ...plan,
+          meals: plan.meals.map((m) =>
+            m.date === meal.date && m.slot === meal.slot ? alternative : m
+          )
+        })
+      }
+    } finally {
+      setSwappingMeal(null)
+    }
+  }
+
+  const handleApprove = async () => {
+    if (!plan) return
+    setApproving(true)
+    try {
+      const result = await mutations.approvePlan.mutateAsync({
+        weekStart: plan.weekStart,
+        meals: plan.meals.map((m) => ({
+          date: m.date,
+          slot: m.slot,
+          recipeId: m.recipeId
+        }))
+      })
+      pushToast(`Godkänt! ${result.mealsAdded} måltider och ${result.groceriesAdded} ingredienser tillagda.`)
+      setPlan(null)
+      onClose()
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Failed to approve plan')
+    } finally {
+      setApproving(false)
+    }
+  }
+
+  const noRecipes = recipes.length === 0
+
+  return (
+    <Dialog open={open} onClose={onClose} title="Föreslå veckomeny">
+      <div className="flex flex-col gap-4">
+        {!plan ? (
+          <>
+            <p className="text-base text-ink-faint">
+              Låt OpenSkyLight föreslå en veckomeny baserat på receptbiblioteket, skafferiet och veckans erbjudanden.
+            </p>
+
+            {noRecipes ? (
+              <p className="text-base font-semibold text-ember-deep">
+                Importera recept först för att kunna generera en veckomeny.
+              </p>
+            ) : (
+              <div className="flex flex-wrap gap-2">
+                <BigButton onClick={() => handleGenerate(false)} disabled={generating}>
+                  {generating ? 'Genererar...' : '🍽️ Föreslå middag'}
+                </BigButton>
+                {prefs?.aiConfig?.hasApiKey && (
+                  <BigButton variant="ghost" onClick={() => handleGenerate(true)} disabled={generating}>
+                    ✨ Med AI
+                  </BigButton>
+                )}
+              </div>
+            )}
+
+            {prefs && (
+              <div className="text-sm text-ink-faint">
+                Familj: {prefs.adults} vuxna, {prefs.children} barn
+                {prefs.dietaryRestrictions.length > 0 && (
+                  <> · Undvik: {prefs.dietaryRestrictions.join(', ')}</>
+                )}
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            <div className="flex items-center justify-between">
+              <h3 className="text-lg font-bold">
+                Veckomeny {DateTime.fromISO(plan.weekStart).toFormat('d/M', { locale: 'sv' })}
+              </h3>
+              {plan.aiGenerated && (
+                <span className="rounded-full bg-violet-100 px-2 py-0.5 text-xs font-bold text-violet-800">
+                  ✨ AI-genererad
+                </span>
+              )}
+            </div>
+
+            {plan.aiExplanation && (
+              <p className="rounded-lg bg-paper-deep/60 p-2 text-sm italic text-ink-soft">
+                {plan.aiExplanation}
+              </p>
+            )}
+
+            {plan.warnings.length > 0 && (
+              <div className="space-y-1">
+                {plan.warnings.map((w, i) => (
+                  <p key={i} className="text-sm font-semibold text-ember-deep">⚠️ {w}</p>
+                ))}
+              </div>
+            )}
+
+            <div className="max-h-80 overflow-y-auto space-y-4">
+              {Object.entries(
+                plan.meals.reduce((acc, meal) => {
+                  ;(acc[meal.date] ??= []).push(meal)
+                  return acc
+                }, {} as Record<string, PlannedMealDto[]>)
+              ).map(([date, dayMeals]) => (
+                <div key={date}>
+                  <h4 className="mb-2 text-sm font-black text-ink-faint">{formatDate(date)}</h4>
+                  <div className="flex flex-col gap-2">
+                    {dayMeals.map((meal) => (
+                      <div key={`${meal.date}-${meal.slot}`} className="rounded-xl border border-line/60 bg-card p-3 shadow-card">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className="rounded-md px-2 py-0.5 text-xs font-black uppercase text-white"
+                                style={{ backgroundColor: SLOT_COLORS[meal.slot] }}
+                              >
+                                {SLOT_LABELS[meal.slot]}
+                              </span>
+                              {meal.isQuickMeal && (
+                                <span className="text-xs font-bold text-ink-faint">⚡ Snabb</span>
+                              )}
+                            </div>
+                            <h5 className="mt-1 text-base font-bold">{meal.recipeTitle}</h5>
+                            {meal.selectionReason && (
+                              <p className="text-xs text-ink-faint">{meal.selectionReason}</p>
+                            )}
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleSwap(meal)}
+                            disabled={swappingMeal === `${meal.date}-${meal.slot}`}
+                            className="pressable rounded-lg bg-paper-deep px-3 py-1 text-sm font-bold text-ink-soft"
+                          >
+                            {swappingMeal === `${meal.date}-${meal.slot}` ? '...' : '↻ Byt'}
+                          </button>
+                        </div>
+                        {meal.matchedDeals.length > 0 && (
+                          <div className="mt-2 flex flex-wrap gap-1">
+                            {meal.matchedDeals.slice(0, 3).map((deal, i) => (
+                              <span
+                                key={i}
+                                className="rounded-full bg-ember-soft/60 px-2 py-0.5 text-xs font-bold text-ember-deep"
+                              >
+                                🏷️ {deal.offerName.slice(0, 20)}
+                                {deal.discountPercent ? ` -${deal.discountPercent}%` : ''}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-4 border-t border-line pt-3">
+              {plan.pantryItemsUsed > 0 && (
+                <span className="text-sm font-bold text-ink-soft">
+                  🏠 {plan.pantryItemsUsed} ingredienser hemma
+                </span>
+              )}
+              {plan.totalDealSavingsSek && (
+                <span className="text-sm font-bold text-ember-deep">
+                  🏷️ ~{plan.totalDealSavingsSek} kr sparat
+                </span>
+              )}
+            </div>
+
+            <div className="flex justify-end gap-2 border-t border-line pt-4">
+              <BigButton variant="ghost" onClick={() => setPlan(null)}>
+                Börja om
+              </BigButton>
+              <BigButton variant="ghost" onClick={onClose}>
+                Avbryt
+              </BigButton>
+              <BigButton onClick={handleApprove} disabled={approving}>
+                {approving ? 'Sparar...' : '✓ Godkänn & lägg till'}
+              </BigButton>
+            </div>
+          </>
+        )}
+      </div>
+    </Dialog>
+  )
+}
+
 // ── Main view ────────────────────────────────────────────────────────────
 
 type ViewState =
@@ -568,6 +828,7 @@ export function RecipesView() {
   const { data: recipes = [], isLoading } = useRecipes()
   const [viewState, setViewState] = useState<ViewState>({ mode: 'browser' })
   const [addOpen, setAddOpen] = useState(false)
+  const [plannerOpen, setPlannerOpen] = useState(false)
   const [search, setSearch] = useState('')
   const cookRecipeId = useUi((s) => s.cookRecipeId)
   const clearCookRecipe = useUi((s) => s.clearCookRecipe)
@@ -623,6 +884,11 @@ export function RecipesView() {
           placeholder="Search recipes…"
           className="w-64"
         />
+        <BigButton variant="ghost" onClick={() => setPlannerOpen(true)}>
+          <span className="flex items-center gap-2">
+            <CalendarPlusIcon size={20} /> Föreslå veckomeny
+          </span>
+        </BigButton>
         <BigButton onClick={() => setAddOpen(true)}>
           <span className="flex items-center gap-2">
             <PlusIcon size={20} /> Add
@@ -660,6 +926,7 @@ export function RecipesView() {
       </div>
 
       <AddRecipeDialog open={addOpen} onClose={() => setAddOpen(false)} />
+      <MealPlannerModal open={plannerOpen} onClose={() => setPlannerOpen(false)} recipes={recipes} />
     </div>
   )
 }
