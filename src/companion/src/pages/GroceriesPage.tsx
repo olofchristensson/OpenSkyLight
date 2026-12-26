@@ -1,11 +1,12 @@
-import { useRef, useState } from 'react'
-import type { ReceiptScanResultDto } from '@shared/types'
+import { useMemo, useRef, useState } from 'react'
+import type { ReceiptScanResultDto, GroceryOffer } from '@shared/types'
 import type { ParsedReceiptItem } from '@shared/groceries/receiptParse'
 import { normalizeItemName, parseSpokenItem } from '@shared/groceries/normalize'
 import { parseVoiceCommand, type VoiceCommand } from '@shared/groceries/voice'
 import { DEFAULT_STORE_BASE_URL, frysSearchUrl, frysTextList } from '@shared/groceries/frys'
+import { matchIngredientToOffer } from '@shared/groceries/swedishDeals'
 import { uploadReceipt } from '../api/client'
-import { useGroceries, useGroceriesMutations, useReceipts } from '../api/hooks'
+import { useGroceries, useGroceriesMutations, useReceipts, useDealsOffers } from '../api/hooks'
 import { Card, CheckCircle, EmptyNote, GhostButton, PrimaryButton, SectionLabel, TextInput } from '../components/ui'
 
 function formatQty(q: number): string {
@@ -87,9 +88,16 @@ interface EditableItem extends ParsedReceiptItem {
   included: boolean
 }
 
+function findDealForItem(itemName: string, offers: GroceryOffer[]): GroceryOffer | null {
+  if (offers.length === 0) return null
+  const match = matchIngredientToOffer(itemName, offers)
+  return match?.offer ?? null
+}
+
 export function GroceriesPage() {
   const { data: state, isPending } = useGroceries()
   const { data: receipts = [] } = useReceipts()
+  const { data: offers = [] } = useDealsOffers()
   const mutations = useGroceriesMutations()
   const [note, setNote] = useState<string | null>(null)
   const [newItem, setNewItem] = useState('')
@@ -101,6 +109,16 @@ export function GroceriesPage() {
   const pantry = state?.pantry ?? []
   const lowStock = state?.lowStock ?? []
   const unchecked = shopping.filter((i) => !i.checked)
+
+  const itemDeals = useMemo(() => {
+    const map = new Map<string, GroceryOffer>()
+    if (offers.length === 0) return map
+    for (const item of shopping) {
+      const deal = findDealForItem(item.name, offers)
+      if (deal) map.set(item.id, deal)
+    }
+    return map
+  }, [shopping, offers])
 
   const flash = (msg: string): void => {
     setNote(msg)
@@ -246,32 +264,43 @@ export function GroceriesPage() {
         {unchecked.length === 0 && shopping.length > 0 && <EmptyNote>Everything is checked off.</EmptyNote>}
         {unchecked.length === 0 && shopping.length === 0 && <EmptyNote>Order is empty — add something below.</EmptyNote>}
         <div className="flex flex-col gap-1">
-          {unchecked.map((item) => (
-            <div key={item.id} className="flex items-center gap-2 rounded-lg px-1 py-1">
-              <CheckCircle checked={false} onTap={() => mutations.shoppingToggle.mutate({ id: item.id })} label={`Check ${item.name}`} />
-              <span className="min-w-0 flex-1 text-base font-semibold">
-                {formatQty(item.quantity)}
-                {item.unit ? ` ${item.unit}` : ''} {item.name}
-              </span>
-              <a
-                href={frysSearchUrl(DEFAULT_STORE_BASE_URL, item.name)}
-                target="_blank"
-                rel="noreferrer"
-                className="pressable flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-paper-deep text-xs font-extrabold text-ink-soft"
-                aria-label={`Search ${item.name} on the store site`}
-              >
-                🔍
-              </a>
-              <button
-                type="button"
-                onClick={() => mutations.shoppingRemove.mutate({ id: item.id })}
-                className="pressable h-9 w-9 shrink-0 text-center text-lg font-bold text-ink-faint"
-                aria-label={`Remove ${item.name}`}
-              >
-                ×
-              </button>
-            </div>
-          ))}
+          {unchecked.map((item) => {
+            const deal = itemDeals.get(item.id)
+            return (
+              <div key={item.id} className="flex items-center gap-2 rounded-lg px-1 py-1">
+                <CheckCircle checked={false} onTap={() => mutations.shoppingToggle.mutate({ id: item.id })} label={`Check ${item.name}`} />
+                <span className="min-w-0 flex-1 text-base font-semibold">
+                  {formatQty(item.quantity)}
+                  {item.unit ? ` ${item.unit}` : ''} {item.name}
+                </span>
+                {deal && (
+                  <span
+                    className="rounded-full bg-sage-deep/20 px-2 py-0.5 text-xs font-bold text-sage-deep"
+                    title={`${deal.productName} @ ${deal.storeName}: ${deal.priceText}${deal.discountPercent ? ` (-${deal.discountPercent}%)` : ''}`}
+                  >
+                    🏷 Fynd
+                  </span>
+                )}
+                <a
+                  href={frysSearchUrl(DEFAULT_STORE_BASE_URL, item.name)}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="pressable flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-paper-deep text-xs font-extrabold text-ink-soft"
+                  aria-label={`Search ${item.name} on the store site`}
+                >
+                  🔍
+                </a>
+                <button
+                  type="button"
+                  onClick={() => mutations.shoppingRemove.mutate({ id: item.id })}
+                  className="pressable h-9 w-9 shrink-0 text-center text-lg font-bold text-ink-faint"
+                  aria-label={`Remove ${item.name}`}
+                >
+                  ×
+                </button>
+              </div>
+            )
+          })}
         </div>
         <form
           className="mt-2 flex gap-2"

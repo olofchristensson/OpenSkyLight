@@ -379,3 +379,56 @@ export const receiptScans = sqliteTable('receipt_scans', {
   scannedAt: text('scanned_at').notNull(),
   createdAt: text('created_at').notNull()
 })
+
+/** Swedish grocery stores from Matpriskollen, selected by the user. */
+export const swedishStores = sqliteTable(
+  'swedish_stores',
+  {
+    id: text('id').primaryKey(),
+    storeKey: text('store_key').notNull(),
+    name: text('name').notNull(),
+    chain: text('chain').notNull(),
+    lat: real('lat').notNull(),
+    lon: real('lon').notNull(),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    lastSyncedAt: text('last_synced_at'),
+    lastError: text('last_error'),
+    createdAt: text('created_at').notNull()
+  },
+  (t) => [index('idx_swedish_stores_key').on(t.storeKey)]
+)
+
+/** Cached weekly offers from Swedish grocery stores via Matpriskollen. */
+export const swedishOffers = sqliteTable(
+  'swedish_offers',
+  {
+    id: text('id').primaryKey(),
+    storeId: text('store_id')
+      .notNull()
+      .references(() => swedishStores.id, { onDelete: 'cascade' }),
+    storeKey: text('store_key').notNull(),
+    storeName: text('store_name').notNull(),
+    productName: text('product_name').notNull(),
+    brand: text('brand'),
+    volume: text('volume'),
+    priceText: text('price_text').notNull(),
+    comparisonPrice: text('comparison_price'),
+    regularPrice: text('regular_price'),
+    discountPercent: integer('discount_percent'),
+    condition: text('condition'),
+    requiresMembership: integer('requires_membership', { mode: 'boolean' }).notNull().default(false),
+    origin: text('origin'),
+    category: text('category').notNull(),
+    subCategory: text('sub_category'),
+    validFrom: text('valid_from').notNull(),
+    validTo: text('valid_to').notNull(),
+    /** JSON string[] of normalized keywords for matching */
+    keywords: text('keywords').notNull(),
+    fetchedAt: text('fetched_at').notNull()
+  },
+  (t) => [
+    index('idx_swedish_offers_store').on(t.storeId),
+    index('idx_swedish_offers_category').on(t.category),
+    index('idx_swedish_offers_valid').on(t.validFrom, t.validTo)
+  ]
+)

@@ -900,3 +900,16 @@ export interface AmbientDto {
 
 /** The feed as sent over HTTP: photo entries become ready-to-use URLs. */
 export type AmbientWireDto = Omit<AmbientDto, 'photos'> & { photos: string[] }
+
+/** Swedish grocery deals types */
+export type {
+  SwedishStore,
+  StoreSearchResult,
+  GroceryOffer,
+  DealMatch,
+  RecipeDealScore,
+  DealsStateDto,
+  DealsSettingsDto
+} from '../groceries/swedishDeals'
+
+export { SWEDISH_CHAINS } from '../groceries/swedishDeals'

@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react'
-import type { PantryItemDto, ReceiptScanDto, ReceiptScanResultDto, ShoppingItemDto } from '@shared/types'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import type { GroceryOffer, PantryItemDto, ReceiptScanDto, ReceiptScanResultDto, ShoppingItemDto } from '@shared/types'
 import type { ParsedReceiptItem } from '@shared/groceries/receiptParse'
 import { normalizeItemName, parseSpokenItem } from '@shared/groceries/normalize'
 import { parseVoiceCommand, type VoiceCommand } from '@shared/groceries/voice'
 import { frysSearchUrl } from '@shared/groceries/frys'
-import { useGroceries, useGroceriesMutations, useReceipts, useSettings } from '../../api/hooks'
+import { matchIngredientToOffer } from '@shared/groceries/swedishDeals'
+import { useGroceries, useGroceriesMutations, useReceipts, useSettings, useDealsOffers } from '../../api/hooks'
 import { ipcInvoke } from '../../api/client'
 import { useToasts } from '../../stores/toastStore'
 import { BigButton, Dialog, FieldLabel, IconButton, SegmentedControl } from '../../components/ui'
@@ -125,12 +126,14 @@ function OrderTab({
   shopping,
   lowStock,
   storeBaseUrl,
-  onScan
+  onScan,
+  itemDeals
 }: {
   shopping: ShoppingItemDto[]
   lowStock: PantryItemDto[]
   storeBaseUrl: string
   onScan: () => void
+  itemDeals: Map<string, GroceryOffer>
 }) {
   const mutations = useGroceriesMutations()
   const pushToast = useToasts((s) => s.push)
@@ -213,7 +216,7 @@ function OrderTab({
 
       <div className="flex flex-col gap-1.5">
         {unchecked.map((item) => (
-          <ShoppingRow key={item.id} item={item} storeBaseUrl={storeBaseUrl} />
+          <ShoppingRow key={item.id} item={item} storeBaseUrl={storeBaseUrl} deal={itemDeals.get(item.id)} />
         ))}
         {unchecked.length === 0 && (
           <p className="px-1 py-3 text-base font-semibold text-ink-faint">
@@ -221,14 +224,14 @@ function OrderTab({
           </p>
         )}
         {checked.map((item) => (
-          <ShoppingRow key={item.id} item={item} storeBaseUrl={storeBaseUrl} />
+          <ShoppingRow key={item.id} item={item} storeBaseUrl={storeBaseUrl} deal={itemDeals.get(item.id)} />
         ))}
       </div>
     </div>
   )
 }
 
-function ShoppingRow({ item, storeBaseUrl }: { item: ShoppingItemDto; storeBaseUrl: string }) {
+function ShoppingRow({ item, storeBaseUrl, deal }: { item: ShoppingItemDto; storeBaseUrl: string; deal?: GroceryOffer }) {
   const mutations = useGroceriesMutations()
   return (
     <div className="group flex items-center gap-2.5 rounded-2xl bg-card px-3 py-2 shadow-card">
@@ -245,6 +248,14 @@ function ShoppingRow({ item, storeBaseUrl }: { item: ShoppingItemDto; storeBaseU
         {itemLabel(item.name, item.quantity, item.unit)}
         {item.note && <span className="ml-2 text-sm font-semibold text-ink-faint">({item.note})</span>}
       </span>
+      {deal && (
+        <span
+          className="rounded-full bg-sage-deep/20 px-2.5 py-1 text-sm font-bold text-sage-deep"
+          title={`${deal.productName} @ ${deal.storeName}: ${deal.priceText}${deal.discountPercent ? ` (-${deal.discountPercent}%)` : ''}`}
+        >
+          🏷 Fynd
+        </span>
+      )}
       <a
         href={frysSearchUrl(storeBaseUrl, item.name)}
         target="_blank"
@@ -628,9 +639,16 @@ function ReceiptsTab() {
   )
 }
 
+function findDealForItem(itemName: string, offers: GroceryOffer[]): GroceryOffer | null {
+  if (offers.length === 0) return null
+  const match = matchIngredientToOffer(itemName, offers)
+  return match?.offer ?? null
+}
+
 export function GroceriesView() {
   const { data: state } = useGroceries()
   const { data: settings } = useSettings()
+  const { data: offers = [] } = useDealsOffers()
   const mutations = useGroceriesMutations()
   const pushToast = useToasts((s) => s.push)
   const [tab, setTab] = useState<'order' | 'pantry' | 'receipts'>('order')
@@ -642,6 +660,16 @@ export function GroceriesView() {
   const shopping = state?.shopping ?? []
   const lowStock = state?.lowStock ?? []
   const storeBaseUrl = settings?.groceries.storeBaseUrl ?? 'https://www.kroger.com'
+
+  const itemDeals = useMemo(() => {
+    const map = new Map<string, GroceryOffer>()
+    if (offers.length === 0) return map
+    for (const item of shopping) {
+      const deal = findDealForItem(item.name, offers)
+      if (deal) map.set(item.id, deal)
+    }
+    return map
+  }, [shopping, offers])
 
   const runCommand = (cmd: VoiceCommand): void => {
     switch (cmd.type) {
@@ -754,7 +782,7 @@ export function GroceriesView() {
       </div>
 
       {tab === 'order' && (
-        <OrderTab shopping={shopping} lowStock={lowStock} storeBaseUrl={storeBaseUrl} onScan={() => setTab('receipts')} />
+        <OrderTab shopping={shopping} lowStock={lowStock} storeBaseUrl={storeBaseUrl} onScan={() => setTab('receipts')} itemDeals={itemDeals} />
       )}
       {tab === 'pantry' && <PantryTab pantry={pantry} />}
       {tab === 'receipts' && <ReceiptsTab />}

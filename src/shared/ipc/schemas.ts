@@ -410,6 +410,44 @@ export const reminderUpcomingSchema = z.object({
   days: z.number().int().min(1).max(30).optional()
 })
 
+export const dealsSearchStoresSchema = z.object({
+  postalCode: z.string().trim().min(5).max(10),
+  limit: z.number().int().min(1).max(50).optional()
+})
+
+export const dealsSettingsPatchSchema = z.object({
+  patch: z.object({
+    postalCode: z.string().trim().max(10).nullable().optional(),
+    autoRefreshEnabled: z.boolean().optional(),
+    refreshHour: z.number().int().min(0).max(23).optional()
+  })
+})
+
+export const dealsStoreResultSchema = z.object({
+  storeKey: z.string().min(1).max(100),
+  name: z.string().min(1).max(200),
+  chain: z.string().min(1).max(100),
+  lat: z.number(),
+  lon: z.number(),
+  offerCount: z.number().int().min(0),
+  distanceKm: z.number().min(0)
+})
+
+export const dealsStoreIdSchema = z.object({
+  storeId: z.string().min(1).max(100)
+})
+
+export const dealsToggleStoreSchema = z.object({
+  storeId: z.string().min(1).max(100),
+  enabled: z.boolean()
+})
+
+export const dealsGetOffersSchema = z.object({
+  storeIds: z.array(z.string().min(1).max(100)).max(20).optional(),
+  categories: z.array(z.string().min(1).max(100)).max(20).optional(),
+  search: z.string().trim().max(100).optional()
+})
+
 export const listCreateSchema = z.object({
   name: z.string().trim().min(1).max(80),
   color: hexColor,

@@ -18,6 +18,7 @@ import {
   WebdavCard,
   ImmichCard
 } from './settings/Integrations'
+import { DealsCard } from './settings/Deals'
 import { HomeScreenCard } from './settings/HomeScreen'
 import { FamilyCard } from './settings/Family'
 import { RewardsCard } from './settings/Rewards'
@@ -286,6 +287,7 @@ export function SettingsPage() {
       </Card>
 
       <RewardsCard />
+      <DealsCard />
 
       <Card>
         <SectionLabel>Screensaver</SectionLabel>

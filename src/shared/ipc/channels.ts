@@ -19,6 +19,7 @@ export type MutationDomain =
   | 'groceries'
   | 'reminders'
   | 'messages'
+  | 'deals'
 
 /**
  * Everything a transport or client must know about one channel, declared once.
@@ -213,6 +214,19 @@ export const CHANNELS: Record<IpcChannel, ChannelMeta> = {
   'auth:lock': { schema: null },
   'sync:now': { schema: null },
   'sync:getStatus': { schema: null },
+
+  'deals:getState': { schema: null },
+  'deals:getSettings': { schema: null },
+  'deals:setSettings': { schema: s.dealsSettingsPatchSchema, parentGated: true, domain: 'deals' },
+  'deals:searchStores': { schema: s.dealsSearchStoresSchema },
+  'deals:addStore': { schema: s.dealsStoreResultSchema, parentGated: true, domain: 'deals' },
+  'deals:removeStore': { schema: s.dealsStoreIdSchema, parentGated: true, domain: 'deals' },
+  'deals:toggleStore': { schema: s.dealsToggleStoreSchema, parentGated: true, domain: 'deals' },
+  'deals:refreshNow': { schema: null, domain: 'deals' },
+  'deals:getOffers': { schema: s.dealsGetOffersSchema },
+  'deals:getCategories': { schema: null },
+  'deals:matchRecipes': { schema: null },
+
   'mealSync:getStatus': { schema: null },
   'mealSync:configureMealie': { schema: s.mealieConfigSchema, parentGated: true },
   'mealSync:disconnectMealie': { schema: null, parentGated: true },

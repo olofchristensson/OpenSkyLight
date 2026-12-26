@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { AiEventDraft, CalendarDto, ChoreDto, PersonDto, PersonRole, RecurrenceInput, RecipeDto, RewardDto } from '@shared/types'
-import { PERSON_COLORS } from '@shared/types'
+import type { AiEventDraft, CalendarDto, ChoreDto, PersonDto, PersonRole, RecurrenceInput, RecipeDto, RewardDto, StoreSearchResult } from '@shared/types'
+import { PERSON_COLORS, SWEDISH_CHAINS } from '@shared/types'
 import { describeRecurrence } from '@shared/recurrence/build'
 import { UnifiSection } from './UnifiSection'
 import { THEMES, type PaletteTheme } from '@shared/themes'
@@ -40,7 +40,10 @@ import {
   useAiImport,
   useWebdavMutations,
   useImmichMutations,
-  useAppInfo
+  useAppInfo,
+  useDealsState,
+  useDealsSettings,
+  useDealsMutations
 } from '../../api/hooks'
 import { PinDialog } from '../../components/PinDialog'
 import { TimeField } from '../../components/DateTimePickers'
@@ -996,6 +999,163 @@ function MealsTab() {
           </div>
         </div>
       </Dialog>
+
+      <DealsSection />
+    </div>
+  )
+}
+
+function DealsSection() {
+  const { data: dealsState } = useDealsState()
+  const { data: dealsSettings } = useDealsSettings()
+  const mutations = useDealsMutations()
+  const [postalCode, setPostalCode] = useState(dealsSettings?.postalCode ?? '')
+  const [searchResults, setSearchResults] = useState<StoreSearchResult[]>([])
+  const [searching, setSearching] = useState(false)
+  const [refreshing, setRefreshing] = useState(false)
+
+  useEffect(() => {
+    setPostalCode(dealsSettings?.postalCode ?? '')
+  }, [dealsSettings?.postalCode])
+
+  const handleSearch = async () => {
+    if (!postalCode.trim()) return
+    setSearching(true)
+    try {
+      const results = await mutations.searchStores.mutateAsync({ postalCode: postalCode.trim() })
+      setSearchResults(results)
+    } catch {
+      // error handled by mutation
+    } finally {
+      setSearching(false)
+    }
+  }
+
+  const handleAddStore = async (result: StoreSearchResult) => {
+    await mutations.addStore.mutateAsync(result)
+    setSearchResults((prev) => prev.filter((r) => r.storeKey !== result.storeKey))
+  }
+
+  const handleRefresh = async () => {
+    setRefreshing(true)
+    try {
+      await mutations.refreshNow.mutateAsync(undefined)
+    } finally {
+      setRefreshing(false)
+    }
+  }
+
+  const stores = dealsState?.stores ?? []
+  const enabledStores = stores.filter((s) => s.enabled)
+
+  return (
+    <div>
+      <FieldLabel>Veckans fynd</FieldLabel>
+      <p className="mb-3 text-sm font-semibold text-ink-faint">
+        Hämta veckans erbjudanden från svenska butiker via Matpriskollen. Matchas mot recept.
+      </p>
+
+      <div className="mb-4 flex gap-2">
+        <OskInput
+          value={postalCode}
+          onChange={setPostalCode}
+          placeholder="Postnummer, t.ex. 262 51"
+          className="w-40"
+        />
+        <BigButton onClick={handleSearch} disabled={searching || !postalCode.trim()}>
+          {searching ? 'Söker…' : 'Sök butiker'}
+        </BigButton>
+      </div>
+
+      {searchResults.length > 0 && (
+        <div className="mb-4">
+          <p className="mb-2 text-sm font-bold">Hittade butiker:</p>
+          <div className="flex flex-col gap-2">
+            {searchResults.map((r) => {
+              const chain = SWEDISH_CHAINS.find((c) => c.id === r.chain.toLowerCase() || c.name.toLowerCase() === r.chain.toLowerCase())
+              return (
+                <div
+                  key={r.storeKey}
+                  className="flex items-center gap-3 rounded-xl bg-paper-deep/50 px-3 py-2"
+                >
+                  <div
+                    className="h-8 w-8 shrink-0 rounded"
+                    style={{ backgroundColor: chain?.color ?? '#6B7280' }}
+                  >
+                    <span className="flex h-full items-center justify-center text-sm font-black text-white">
+                      {r.name.charAt(0)}
+                    </span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-bold">{r.name}</div>
+                    <div className="text-xs font-semibold text-ink-faint">
+                      {r.chain} · {r.distanceKm.toFixed(1)} km · {r.offerCount} erbjudanden
+                    </div>
+                  </div>
+                  <BigButton variant="ghost" onClick={() => handleAddStore(r)}>
+                    Lägg till
+                  </BigButton>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {stores.length > 0 && (
+        <div className="mb-4">
+          <div className="mb-2 flex items-center justify-between">
+            <p className="text-sm font-bold">Mina butiker ({enabledStores.length} aktiva):</p>
+            <BigButton variant="ghost" onClick={handleRefresh} disabled={refreshing}>
+              {refreshing ? 'Uppdaterar…' : 'Uppdatera nu'}
+            </BigButton>
+          </div>
+          <div className="flex flex-col gap-2">
+            {stores.map((s) => {
+              const chain = SWEDISH_CHAINS.find((c) => c.id === s.chain.toLowerCase() || c.name.toLowerCase() === s.chain.toLowerCase())
+              return (
+                <div
+                  key={s.id}
+                  className={`flex items-center gap-3 rounded-xl px-3 py-2 ${s.enabled ? 'bg-paper-deep/50' : 'bg-paper-deep/20 opacity-60'}`}
+                >
+                  <div
+                    className="h-8 w-8 shrink-0 rounded"
+                    style={{ backgroundColor: chain?.color ?? '#6B7280' }}
+                  >
+                    <span className="flex h-full items-center justify-center text-sm font-black text-white">
+                      {s.name.charAt(0)}
+                    </span>
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <div className="text-sm font-bold">{s.name}</div>
+                    <div className="text-xs font-semibold text-ink-faint">
+                      {s.chain}
+                      {s.lastSyncedAt && ` · Uppdaterad ${new Date(s.lastSyncedAt).toLocaleDateString('sv-SE')}`}
+                    </div>
+                  </div>
+                  <Toggle
+                    checked={s.enabled}
+                    onChange={(enabled) => mutations.toggleStore.mutate({ storeId: s.id, enabled })}
+                  />
+                  <BigButton
+                    variant="danger"
+                    onClick={() => mutations.removeStore.mutate(s.id)}
+                  >
+                    Ta bort
+                  </BigButton>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
+
+      {dealsState && dealsState.offerCount > 0 && (
+        <p className="text-sm font-semibold text-ink-faint">
+          {dealsState.offerCount} erbjudanden i databasen
+          {dealsState.lastSyncedAt && ` · Senast hämtat ${new Date(dealsState.lastSyncedAt).toLocaleDateString('sv-SE')}`}
+        </p>
+      )}
     </div>
   )
 }
