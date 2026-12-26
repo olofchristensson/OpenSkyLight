@@ -61,16 +61,21 @@ describe('database migrations', () => {
         CREATE TABLE people (id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL, role TEXT NOT NULL DEFAULT 'child', avatar_path TEXT, sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL, deleted_at TEXT);
         CREATE TABLE calendars (id TEXT PRIMARY KEY, provider TEXT NOT NULL DEFAULT 'local', name TEXT NOT NULL, color TEXT NOT NULL DEFAULT '#0091FF', read_only INTEGER NOT NULL DEFAULT 0, visible INTEGER NOT NULL DEFAULT 1, deleted_at TEXT);
         CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+        CREATE TABLE lists (id TEXT PRIMARY KEY, name TEXT NOT NULL, color TEXT NOT NULL DEFAULT '#0091FF', kind TEXT NOT NULL DEFAULT 'custom', sort_order INTEGER NOT NULL DEFAULT 0, deleted_at TEXT);
+        CREATE TABLE list_items (id TEXT PRIMARY KEY, list_id TEXT NOT NULL REFERENCES lists(id), text TEXT NOT NULL, checked INTEGER NOT NULL DEFAULT 0, checked_at TEXT, person_id TEXT REFERENCES people(id), sort_order INTEGER NOT NULL DEFAULT 0, created_at TEXT NOT NULL);
         PRAGMA user_version = 14;
       `)
 
       runMigrations(sqlite)
 
       const version = sqlite.pragma('user_version', { simple: true }) as number
-      expect(version).toBe(15)
+      expect(version).toBe(16)
 
       const stores = sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='swedish_stores'").get()
       expect(stores).not.toBeNull()
+
+      const sections = sqlite.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name='list_sections'").get()
+      expect(sections).not.toBeNull()
 
       sqlite.close()
     })

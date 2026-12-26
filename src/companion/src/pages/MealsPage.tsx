@@ -13,6 +13,15 @@ const SLOT_COLORS: Record<MealSlotKind, string> = {
   snack: '#6E56CF'
 }
 
+const SLOT_LABELS_SV: Record<MealSlotKind, string> = {
+  breakfast: 'Frukost',
+  lunch: 'Lunch',
+  dinner: 'Middag',
+  snack: 'Mellanmål'
+}
+
+const WEEKDAY_LABELS_SV = ['Mån', 'Tis', 'Ons', 'Tor', 'Fre', 'Lör', 'Sön']
+
 interface Editing {
   date: string
   slot: MealSlotKind
@@ -21,7 +30,7 @@ interface Editing {
   personIds: string[]
 }
 
-type ViewMode = 'calendar' | 'planner'
+type ViewMode = 'calendar' | 'grid' | 'planner'
 
 export function MealsPage() {
   const [viewMode, setViewMode] = useState<ViewMode>('calendar')
@@ -53,36 +62,178 @@ export function MealsPage() {
 
   const groceryList = lists.find((l) => l.kind === 'grocery') ?? lists[0]
 
+  const getWeekDates = (): string[] => {
+    const startOfWeek = today.startOf('week')
+    return Array.from({ length: 7 }, (_, i) => startOfWeek.plus({ days: i }).toISODate()!)
+  }
+
+  const weekDates = getWeekDates()
+  const weekMealsStart = weekDates[0]!
+  const weekMealsEnd = weekDates[6]!
+  const { data: weekMeals = [] } = useMeals(weekMealsStart, weekMealsEnd)
+
   return (
     <div className="flex flex-col gap-4">
       {/* View mode toggle */}
-      <div className="flex gap-2 rounded-xl bg-paper-deep/50 p-1">
+      <div className="flex gap-1 rounded-xl bg-paper-deep/50 p-1">
         <button
           type="button"
           onClick={() => setViewMode('calendar')}
-          className={`flex-1 rounded-lg px-4 py-2 text-sm font-bold transition ${
+          className={`flex-1 rounded-lg px-3 py-2 text-xs font-bold transition ${
             viewMode === 'calendar'
               ? 'bg-ember text-white'
               : 'text-ink-soft hover:bg-paper-deep'
           }`}
         >
-          📅 Veckokalender
+          📅 Kalender
+        </button>
+        <button
+          type="button"
+          onClick={() => setViewMode('grid')}
+          className={`flex-1 rounded-lg px-3 py-2 text-xs font-bold transition ${
+            viewMode === 'grid'
+              ? 'bg-ember text-white'
+              : 'text-ink-soft hover:bg-paper-deep'
+          }`}
+        >
+          📊 Veckorutnät
         </button>
         <button
           type="button"
           onClick={() => setViewMode('planner')}
-          className={`flex-1 rounded-lg px-4 py-2 text-sm font-bold transition ${
+          className={`flex-1 rounded-lg px-3 py-2 text-xs font-bold transition ${
             viewMode === 'planner'
               ? 'bg-ember text-white'
               : 'text-ink-soft hover:bg-paper-deep'
           }`}
         >
-          🍽️ Föreslå veckomeny
+          🍽️ Föreslå
         </button>
       </div>
 
       {viewMode === 'planner' ? (
         <MealPlannerPage />
+      ) : viewMode === 'grid' ? (
+        <Card className="overflow-x-auto">
+          <h2 className="mb-3 font-display text-lg font-semibold">
+            Vecka {today.weekNumber} — Måltidsöversikt
+          </h2>
+          <div className="grid min-w-[640px]" style={{ gridTemplateColumns: 'auto repeat(7, 1fr)' }}>
+            {/* Header row */}
+            <div className="border-b border-line/60 p-2" />
+            {weekDates.map((date, i) => {
+              const day = DateTime.fromISO(date)
+              const isToday = day.hasSame(today, 'day')
+              return (
+                <div
+                  key={date}
+                  className={`border-b border-line/60 p-2 text-center ${isToday ? 'bg-ember-pale' : ''}`}
+                >
+                  <div className="text-xs font-extrabold text-ink-faint">{WEEKDAY_LABELS_SV[i]}</div>
+                  <div className={`text-sm font-bold ${isToday ? 'text-ember' : ''}`}>{day.day}</div>
+                </div>
+              )
+            })}
+
+            {/* Meal rows */}
+            {MEAL_SLOTS.map((slot) => (
+              <>
+                {/* Slot label */}
+                <div
+                  key={`${slot}-label`}
+                  className="flex items-center border-b border-line/60 p-2 text-xs font-extrabold uppercase"
+                  style={{ color: SLOT_COLORS[slot] }}
+                >
+                  {SLOT_LABELS_SV[slot]}
+                </div>
+                {/* Day cells */}
+                {weekDates.map((date) => {
+                  const meal = weekMeals.find((m) => m.date === date && m.slot === slot)
+                  const day = DateTime.fromISO(date)
+                  const isToday = day.hasSame(today, 'day')
+                  const isEditing = editing?.date === date && editing.slot === slot
+
+                  return (
+                    <div
+                      key={`${slot}-${date}`}
+                      className={`border-b border-l border-line/60 p-1.5 ${isToday ? 'bg-ember-pale/30' : ''}`}
+                    >
+                      {isEditing && editing ? (
+                        <form
+                          className="flex flex-col gap-1"
+                          onSubmit={(e) => {
+                            e.preventDefault()
+                            save()
+                          }}
+                        >
+                          <input
+                            type="text"
+                            value={editing.text}
+                            onChange={(e) => setEditing({ ...editing, text: e.target.value })}
+                            placeholder="Vad äter vi?"
+                            autoFocus
+                            className="w-full rounded-lg border border-line bg-paper px-2 py-1 text-xs font-semibold outline-none focus:border-ember"
+                          />
+                          <div className="flex gap-1">
+                            <button
+                              type="submit"
+                              className="rounded-lg bg-ember px-2 py-0.5 text-xs font-bold text-white"
+                            >
+                              ✓
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditing(null)}
+                              className="rounded-lg bg-paper-deep px-2 py-0.5 text-xs font-bold text-ink-soft"
+                            >
+                              ✕
+                            </button>
+                          </div>
+                        </form>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setEditing({
+                              date,
+                              slot,
+                              text: meal?.text ?? '',
+                              recipeId: meal?.recipeId ?? null,
+                              personIds: meal?.personIds ?? []
+                            })
+                          }
+                          className="h-full w-full min-h-[36px] rounded-lg p-1 text-left text-xs font-semibold transition hover:bg-paper-deep"
+                        >
+                          {meal?.text ? (
+                            <span className="line-clamp-2">{meal.text}</span>
+                          ) : (
+                            <span className="text-ink-faint">+</span>
+                          )}
+                        </button>
+                      )}
+                    </div>
+                  )
+                })}
+              </>
+            ))}
+          </div>
+
+          {/* Quick actions */}
+          <div className="mt-3 flex flex-wrap gap-2">
+            <GhostButton
+              onClick={() => {
+                const mealsWithRecipes = weekMeals.filter((m) => m.recipeId)
+                if (mealsWithRecipes.length === 0 || !groceryList) return
+                for (const meal of mealsWithRecipes) {
+                  mutations.addIngredients.mutate({ mealSlotId: meal.id, listId: groceryList.id })
+                }
+              }}
+              disabled={!groceryList || weekMeals.filter((m) => m.recipeId).length === 0}
+            >
+              🛒 Lägg ingredienser i inköpslistan
+            </GhostButton>
+          </div>
+        </Card>
       ) : (
       <>
       {Array.from({ length: 7 }, (_, i) => {

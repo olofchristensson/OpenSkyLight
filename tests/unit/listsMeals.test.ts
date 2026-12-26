@@ -48,6 +48,67 @@ describe('lists', () => {
     lists.remove(list.id)
     expect(lists.getAll()).toHaveLength(0)
   })
+
+  it('creates sections in a list', () => {
+    const list = lists.create({ name: 'Shopping', color: '#46A758', kind: 'grocery' })
+    const section1 = lists.addSection(list.id, 'Dairy')
+    const section2 = lists.addSection(list.id, 'Produce')
+    const [loaded] = lists.getAll()
+    expect(loaded.sections).toHaveLength(2)
+    expect(loaded.sections[0].name).toBe('Dairy')
+    expect(loaded.sections[1].name).toBe('Produce')
+    expect(section1.id).toBeTruthy()
+    expect(section2.id).toBeTruthy()
+  })
+
+  it('adds items to sections', () => {
+    const list = lists.create({ name: 'Shopping', color: '#46A758', kind: 'grocery' })
+    const section = lists.addSection(list.id, 'Dairy')
+    lists.addItem(list.id, 'Milk', section.id)
+    lists.addItem(list.id, 'Eggs')
+    const [loaded] = lists.getAll()
+    const milkItem = loaded.items.find((i) => i.text === 'Milk')
+    const eggsItem = loaded.items.find((i) => i.text === 'Eggs')
+    expect(milkItem?.sectionId).toBe(section.id)
+    expect(eggsItem?.sectionId).toBeNull()
+  })
+
+  it('updates section name', () => {
+    const list = lists.create({ name: 'Shopping', color: '#46A758', kind: 'grocery' })
+    const section = lists.addSection(list.id, 'Dairy')
+    lists.updateSection(section.id, 'Dairy Products')
+    const [loaded] = lists.getAll()
+    expect(loaded.sections[0].name).toBe('Dairy Products')
+  })
+
+  it('removes section and nullifies item sectionId', () => {
+    const list = lists.create({ name: 'Shopping', color: '#46A758', kind: 'grocery' })
+    const section = lists.addSection(list.id, 'Dairy')
+    lists.addItem(list.id, 'Milk', section.id)
+    lists.removeSection(section.id)
+    const [loaded] = lists.getAll()
+    expect(loaded.sections).toHaveLength(0)
+    expect(loaded.items[0].sectionId).toBeNull()
+  })
+
+  it('moves item to a different section', () => {
+    const list = lists.create({ name: 'Shopping', color: '#46A758', kind: 'grocery' })
+    const dairy = lists.addSection(list.id, 'Dairy')
+    const produce = lists.addSection(list.id, 'Produce')
+    const milk = lists.addItem(list.id, 'Milk', dairy.id)
+    expect(lists.getAll()[0].items.find((i) => i.id === milk.id)?.sectionId).toBe(dairy.id)
+    lists.moveItemToSection(milk.id, produce.id)
+    expect(lists.getAll()[0].items.find((i) => i.id === milk.id)?.sectionId).toBe(produce.id)
+  })
+
+  it('moves item out of section', () => {
+    const list = lists.create({ name: 'Shopping', color: '#46A758', kind: 'grocery' })
+    const section = lists.addSection(list.id, 'Dairy')
+    const milk = lists.addItem(list.id, 'Milk', section.id)
+    lists.moveItemToSection(milk.id, null)
+    const [loaded] = lists.getAll()
+    expect(loaded.items[0].sectionId).toBeNull()
+  })
 })
 
 describe('meals', () => {

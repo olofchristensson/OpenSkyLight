@@ -250,6 +250,12 @@ export const aiImportSchema = z.object({
   images: z.array(z.string().min(1).max(14_000_000)).max(5),
   tz: z.string().min(1).max(64)
 })
+
+export const magicImportSchema = z.object({
+  text: z.string().max(50_000),
+  images: z.array(z.string().min(1).max(14_000_000)).max(5),
+  tz: z.string().min(1).max(64)
+})
 export const webdavConnectSchema = z.object({
   url: z.string().trim().min(8).max(2000),
   username: z.string().trim().min(1).max(200),
@@ -460,8 +466,11 @@ export const listUpdateSchema = z.object({
   color: hexColor.optional()
 })
 
-export const listItemAddSchema = z.object({ listId: id, text: z.string().trim().min(1).max(300) })
+export const listItemAddSchema = z.object({ listId: id, text: z.string().trim().min(1).max(300), sectionId: id.nullable().optional() })
 export const listIdSchema = z.object({ listId: id })
+export const listSectionAddSchema = z.object({ listId: id, name: z.string().trim().min(1).max(80) })
+export const listSectionUpdateSchema = z.object({ id, name: z.string().trim().min(1).max(80) })
+export const listItemMoveSchema = z.object({ itemId: id, sectionId: id.nullable() })
 
 export const mealsRangeSchema = z.object({ start: isoDate, end: isoDate })
 export const mealSetSchema = z.object({

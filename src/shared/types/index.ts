@@ -180,6 +180,35 @@ export interface AiEventDraft {
   note: string | null
 }
 
+/** ===== MAGIC IMPORT ===== */
+
+export type MagicImportItemType = 'event' | 'listItem' | 'recipe'
+
+export interface MagicImportCandidate {
+  type: MagicImportItemType
+  selected: boolean
+  title: string
+  date?: string | null
+  startTime?: string | null
+  endTime?: string | null
+  allDay?: boolean
+  personName?: string | null
+  targetList?: string | null
+  note?: string | null
+}
+
+export interface MagicImportInput {
+  text: string
+  images: string[]
+  tz: string
+}
+
+export interface MagicImportResult {
+  candidates: MagicImportCandidate[]
+  parseMethod: 'ai' | 'local'
+  warnings: string[]
+}
+
 export type EditScope = 'this' | 'following' | 'all'
 
 export interface EventUpdateInput {
@@ -267,11 +296,18 @@ export interface HomeTile {
 
 export type ListKind = 'grocery' | 'todo' | 'custom'
 
+export interface ListSectionDto {
+  id: string
+  name: string
+  sortOrder: number
+}
+
 export interface ListItemDto {
   id: string
   text: string
   checked: boolean
   sortOrder: number
+  sectionId: string | null
 }
 
 export interface ListDto {
@@ -279,6 +315,7 @@ export interface ListDto {
   name: string
   color: string
   kind: ListKind
+  sections: ListSectionDto[]
   items: ListItemDto[]
 }
 

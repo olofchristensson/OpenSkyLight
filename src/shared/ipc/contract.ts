@@ -29,6 +29,9 @@ import type {
   ListDto,
   ListItemDto,
   ListKind,
+  ListSectionDto,
+  MagicImportInput,
+  MagicImportResult,
   MealSyncStatusDto,
   MessageCreateInput,
   MessageDto,
@@ -184,10 +187,14 @@ export type IpcContract = {
   'lists:create': { req: { name: string; color: string; kind: ListKind }; res: ListDto }
   'lists:update': { req: { id: string; name?: string; color?: string }; res: ListDto }
   'lists:delete': { req: { id: string }; res: void }
-  'listItems:add': { req: { listId: string; text: string }; res: ListItemDto }
+  'listItems:add': { req: { listId: string; text: string; sectionId?: string | null }; res: ListItemDto }
   'listItems:toggle': { req: { id: string }; res: void }
   'listItems:delete': { req: { id: string }; res: void }
   'listItems:clearChecked': { req: { listId: string }; res: void }
+  'listItems:move': { req: { itemId: string; sectionId: string | null }; res: void }
+  'listSections:add': { req: { listId: string; name: string }; res: ListSectionDto }
+  'listSections:update': { req: { id: string; name: string }; res: ListSectionDto }
+  'listSections:delete': { req: { id: string }; res: void }
 
   'meals:getRange': { req: { start: string; end: string }; res: MealSlotDto[] }
   'meals:set': {
@@ -401,6 +408,12 @@ export type IpcContract = {
     req: { text: string; images: string[]; tz: string }
     res: { drafts: AiEventDraft[] }
   }
+
+  /** Magic Import: parse text/images/PDFs into events, list items, or recipes */
+  'magicImport:parse': {
+    req: MagicImportInput
+    res: MagicImportResult
+  }
   'kiosk:previewScreensaver': { req: void; res: void }
   /** Web-kiosk clients report their own idle time so the screensaver works without OS power APIs. */
   'kiosk:reportIdle': { req: { seconds: number }; res: void }
@@ -572,6 +585,7 @@ export const ALLOWED_CHANNEL_PREFIXES = [
   'rewards:',
   'lists:',
   'listItems:',
+  'listSections:',
   'meals:',
   'groceries:',
   'pantry:',
@@ -585,6 +599,7 @@ export const ALLOWED_CHANNEL_PREFIXES = [
   'immich:',
   'ai:',
   'aiScan:',
+  'magicImport:',
   'recipes:',
   'doorbell:',
   'backup:',

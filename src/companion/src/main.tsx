@@ -16,6 +16,20 @@ const applyTheme = (): void => {
 applyTheme()
 darkQuery.addEventListener('change', applyTheme)
 
+// Register service worker for PWA support
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker
+      .register('/sw.js')
+      .then((registration) => {
+        console.log('[PWA] Service worker registered:', registration.scope)
+      })
+      .catch((error) => {
+        console.warn('[PWA] Service worker registration failed:', error)
+      })
+  })
+}
+
 const queryClient = new QueryClient()
 
 createRoot(document.getElementById('root')!).render(

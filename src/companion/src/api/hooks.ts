@@ -80,9 +80,14 @@ export function useListMutations() {
       (input: { name: string; color: string; kind: 'grocery' | 'todo' | 'custom' }) => rpc('lists:create', input),
       keys
     ),
-    addItem: useInvalidatingMutation((input: { listId: string; text: string }) => rpc('listItems:add', input), keys),
+    addItem: useInvalidatingMutation((input: { listId: string; text: string; sectionId?: string | null }) => rpc('listItems:add', input), keys),
     toggleItem: useInvalidatingMutation((input: { id: string }) => rpc('listItems:toggle', input), keys),
-    clearChecked: useInvalidatingMutation((input: { listId: string }) => rpc('listItems:clearChecked', input), keys)
+    removeItem: useInvalidatingMutation((input: { id: string }) => rpc('listItems:delete', input), keys),
+    clearChecked: useInvalidatingMutation((input: { listId: string }) => rpc('listItems:clearChecked', input), keys),
+    moveItem: useInvalidatingMutation((input: { itemId: string; sectionId: string | null }) => rpc('listItems:move', input), keys),
+    addSection: useInvalidatingMutation((input: { listId: string; name: string }) => rpc('listSections:add', input), keys),
+    updateSection: useInvalidatingMutation((input: { id: string; name: string }) => rpc('listSections:update', input), keys),
+    removeSection: useInvalidatingMutation((input: { id: string }) => rpc('listSections:delete', input), keys)
   }
 }
 
@@ -160,6 +165,12 @@ export function useAiImport() {
     (input: { text: string; images: string[]; tz: string }) => rpc('ai:importEvents', input),
     [['occurrences']]
   )
+}
+
+export function useMagicImport() {
+  return useMutation({
+    mutationFn: (input: { text: string; images: string[]; tz: string }) => rpc('magicImport:parse', input)
+  })
 }
 
 export function useAvatarMutation() {
