@@ -212,5 +212,12 @@ export const CHANNELS: Record<IpcChannel, ChannelMeta> = {
   'auth:setPin': { schema: s.pinSetSchema, parentGated: true },
   'auth:lock': { schema: null },
   'sync:now': { schema: null },
-  'sync:getStatus': { schema: null }
+  'sync:getStatus': { schema: null },
+  'mealSync:getStatus': { schema: null },
+  'mealSync:configureMealie': { schema: s.mealieConfigSchema, parentGated: true },
+  'mealSync:disconnectMealie': { schema: null, parentGated: true },
+  'mealSync:connectPaprika': { schema: s.paprikaConnectSchema, parentGated: true },
+  'mealSync:disconnectPaprika': { schema: null, parentGated: true },
+  'mealSync:syncNow': { schema: null },
+  'mealSync:importPaprikaRecipes': { schema: null, parentGated: true, domain: 'recipes' }
 }

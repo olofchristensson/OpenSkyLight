@@ -1,4 +1,4 @@
-import { app, BrowserWindow, protocol } from 'electron'
+import { app, BrowserWindow, protocol, safeStorage } from 'electron'
 import { join } from 'path'
 import { hostname } from 'os'
 import { DateTime } from 'luxon'
@@ -48,6 +48,7 @@ import { createCalDavSync } from './sync/caldavSync'
 import { createOutboxWorker } from './sync/outboxWorker'
 import { createIcsSync } from './sync/icsSync'
 import { createSyncManager } from './sync/scheduler'
+import { createMealSync } from './sync/mealSync'
 import { createGroceriesService } from './services/groceriesService'
 import { createReceiptService } from './services/receiptService'
 
@@ -152,11 +153,33 @@ app.whenReady().then(() => {
       onConflict: (title) => broadcast('push:syncConflict', { title })
     })
     const icsSync = createIcsSync({ db, deviceTz })
+    const mealSync = createMealSync({
+      db,
+      settings,
+      deviceTz,
+      encryptSecret: (plain) => {
+        if (safeStorage.isEncryptionAvailable()) {
+          return safeStorage.encryptString(plain).toString('base64')
+        }
+        return Buffer.from(`plain:${plain}`, 'utf8').toString('base64')
+      },
+      decryptSecret: (encoded) => {
+        try {
+          const buf = Buffer.from(encoded, 'base64')
+          const asString = buf.toString('utf8')
+          if (asString.startsWith('plain:')) return asString.slice(6)
+          return safeStorage.decryptString(buf)
+        } catch {
+          return null
+        }
+      }
+    })
     const syncManager = createSyncManager({
       db,
       caldav: caldavSync,
       webdav: webdavService,
       immich: immichService,
+      meals: mealSync,
       backup: {
         autoBackup: () => backupService.autoBackup(webdavService.backupStore())
       },
@@ -308,7 +331,8 @@ app.whenReady().then(() => {
       birdnet: createBirdNetService(),
       companion,
       groceries: groceriesService,
-      receipts: receiptService
+      receipts: receiptService,
+      mealSync
     }
     channelTable = buildChannelTable(services, app.getVersion())
     registerIpcHandlers(services, channelTable)
