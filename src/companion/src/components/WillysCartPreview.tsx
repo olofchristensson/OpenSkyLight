@@ -20,10 +20,17 @@ function formatSwedishPrice(amount: number): string {
 
 function parseDisplayVolume(displayVolume: string | null | undefined): { amount: number; unit: 'g' | 'ml' | 'st' | null } | null {
   if (!displayVolume) return null
-  const normalized = displayVolume.toLowerCase().trim()
+
+  // Strip common prefixes: "ca:", "ca ", "c:a", "cirka"
+  let normalized = displayVolume.toLowerCase().trim()
+  normalized = normalized.replace(/^(ca[:\s]?|c:?a\s*|cirka\s*)/i, '').trim()
 
   const packMatch = normalized.match(/^(\d+)\s*[-x]?\s*pack$/i)
   if (packMatch) return { amount: parseInt(packMatch[1], 10), unit: 'st' }
+
+  // Handle piece count formats like "10p", "6p" (common Willys format)
+  const pMatch = normalized.match(/^(\d+)\s*p$/i)
+  if (pMatch) return { amount: parseInt(pMatch[1], 10), unit: 'st' }
 
   const stMatch = normalized.match(/^([\d.,]+)\s*(st|styck|stycken)$/i)
   if (stMatch) return { amount: parseFloat(stMatch[1].replace(',', '.')), unit: 'st' }

@@ -7,7 +7,7 @@
  * No external CLI dependencies - runs directly in Node.js.
  */
 import { randomBytes, pbkdf2Sync, createCipheriv } from 'node:crypto'
-import { computePackageCount, cleanSearchQuery } from '@shared/groceries/willysUtils'
+import { computePackageCount, cleanSearchQuery, scoreProductMatch, parseSwedishIngredient, extractQuantityFromName } from '@shared/groceries/willysUtils'
 
 const WILLYS_BASE_URL = 'https://www.willys.se'
 const DEFAULT_STORE_ID = '2110'
@@ -321,25 +321,42 @@ export async function searchAndMatchProducts(
   let estimatedTotal = 0
 
   for (const ingredient of ingredients) {
+    // Parse the ingredient to extract quantity and clean name
+    const parsed = parseSwedishIngredient(ingredient.name)
+
+    // Use parsed quantity if the passed quantity is default (1)
+    const effectiveQuantity = ingredient.quantity === 1 && parsed.quantity !== 1
+      ? parsed.quantity
+      : ingredient.quantity
+    const effectiveUnit = ingredient.unit ?? parsed.unit
+
     const searchQuery = cleanSearchQuery(ingredient.name)
 
     try {
-      const result = await client.search(searchQuery, 0, 5)
+      // Search with more results to find the best match
+      const result = await client.search(searchQuery, 0, 10)
 
       if (result.results.length > 0) {
-        const bestMatch = result.results[0]
-        const alternatives = result.results.slice(1, 4)
+        // Score all results and sort by score descending
+        const scoredResults = result.results.map((product) => ({
+          product,
+          score: scoreProductMatch(ingredient.name, product.name)
+        })).sort((a, b) => b.score - a.score)
+
+        const bestMatch = scoredResults[0].product
+        const alternatives = scoredResults.slice(1, 4).map(s => s.product)
 
         const packageCount = computePackageCount(
-          ingredient.quantity,
-          ingredient.unit,
-          bestMatch.displayVolume
+          effectiveQuantity,
+          effectiveUnit,
+          bestMatch.displayVolume,
+          ingredient.name
         )
 
         items.push({
           ingredientName: ingredient.name,
-          quantity: ingredient.quantity,
-          unit: ingredient.unit,
+          quantity: effectiveQuantity,
+          unit: effectiveUnit,
           matchedProduct: bestMatch,
           searchQuery,
           selected: true,
@@ -351,8 +368,8 @@ export async function searchAndMatchProducts(
       } else {
         items.push({
           ingredientName: ingredient.name,
-          quantity: ingredient.quantity,
-          unit: ingredient.unit,
+          quantity: effectiveQuantity,
+          unit: effectiveUnit,
           matchedProduct: null,
           searchQuery,
           selected: false,
@@ -363,8 +380,8 @@ export async function searchAndMatchProducts(
     } catch {
       items.push({
         ingredientName: ingredient.name,
-        quantity: ingredient.quantity,
-        unit: ingredient.unit,
+        quantity: effectiveQuantity,
+        unit: effectiveUnit,
         matchedProduct: null,
         searchQuery,
         selected: false,

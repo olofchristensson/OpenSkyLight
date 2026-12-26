@@ -3,10 +3,11 @@ import type { ReceiptScanResultDto, GroceryOffer } from '@shared/types'
 import type { ParsedReceiptItem } from '@shared/groceries/receiptParse'
 import { normalizeItemName, parseSpokenItem } from '@shared/groceries/normalize'
 import { parseVoiceCommand, type VoiceCommand } from '@shared/groceries/voice'
-import { DEFAULT_STORE_BASE_URL, frysSearchUrl, frysTextList } from '@shared/groceries/frys'
+import { DEFAULT_STORE_BASE_URL, frysSearchUrl, frysTextList, frysCsv } from '@shared/groceries/frys'
 import { matchIngredientToOffer } from '@shared/groceries/swedishDeals'
 import { uploadReceipt } from '../api/client'
-import { useGroceries, useGroceriesMutations, useReceipts, useDealsOffers } from '../api/hooks'
+import { useGroceries, useGroceriesMutations, useReceipts, useDealsOffers, useSettings } from '../api/hooks'
+import { copyToClipboard } from '../lib/clipboard'
 import { Card, CheckCircle, EmptyNote, GhostButton, PrimaryButton, SectionLabel, TextInput } from '../components/ui'
 
 function formatQty(q: number): string {
@@ -165,10 +166,8 @@ export function GroceriesPage() {
         flash(unchecked.length > 0 ? `Order: ${unchecked.map((i) => i.name).join(', ')}` : 'Order is empty')
         break
       case 'prepareFrys':
-        void navigator.clipboard
-          ?.writeText(frysTextList(unchecked.map((i) => ({ name: i.name, quantity: i.quantity, unit: i.unit }))))
-          .then(() => flash('Order copied — open a 🔍 link to search the store'))
-          .catch(() => flash('Could not copy'))
+        void copyToClipboard(frysTextList(unchecked.map((i) => ({ name: i.name, quantity: i.quantity, unit: i.unit }))))
+          .then((success) => flash(success ? 'Kopierat! — öppna en 🔍 länk för att söka i butiken' : 'Kunde inte kopiera'))
         break
       case 'clearList':
         mutations.shoppingClear.mutate(undefined)
@@ -225,11 +224,11 @@ export function GroceriesPage() {
     )
   }
 
-  const copyOrder = (): void => {
-    void navigator.clipboard
-      ?.writeText(frysTextList(unchecked.map((i) => ({ name: i.name, quantity: i.quantity, unit: i.unit }))))
-      .then(() => flash('Order copied to clipboard'))
-      .catch(() => flash('Could not copy'))
+  const copyOrder = (format: 'text' | 'csv'): void => {
+    const lines = unchecked.map((i) => ({ name: i.name, quantity: i.quantity, unit: i.unit }))
+    const text = format === 'csv' ? frysCsv(DEFAULT_STORE_BASE_URL, lines) : frysTextList(lines)
+    void copyToClipboard(text)
+      .then((success) => flash(success ? `Kopierat ${unchecked.length} varor som ${format.toUpperCase()}!` : 'Kunde inte kopiera — försök igen'))
   }
 
   return (
@@ -324,8 +323,11 @@ export function GroceriesPage() {
           >
             + Low stock{lowStock.length > 0 ? ` (${lowStock.length})` : ''}
           </GhostButton>
-          <GhostButton onClick={copyOrder} disabled={unchecked.length === 0}>
-            Copy order
+          <GhostButton onClick={() => copyOrder('text')} disabled={unchecked.length === 0}>
+            Copy Text
+          </GhostButton>
+          <GhostButton onClick={() => copyOrder('csv')} disabled={unchecked.length === 0}>
+            Copy CSV
           </GhostButton>
           {shopping.some((i) => i.checked) && (
             <GhostButton onClick={() => mutations.shoppingClear.mutate(undefined)}>Clear done</GhostButton>

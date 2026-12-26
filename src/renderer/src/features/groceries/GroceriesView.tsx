@@ -899,6 +899,67 @@ function DealsTab() {
   )
 }
 
+function formatSwedishPrice(amount: number): string {
+  return new Intl.NumberFormat('sv-SE', {
+    style: 'decimal',
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2
+  }).format(amount) + ' kr'
+}
+
+function WillysProductImage({ url, alt }: { url: string | null; alt: string }) {
+  const [error, setError] = useState(false)
+
+  if (!url || error) {
+    return (
+      <div className="flex h-10 w-10 items-center justify-center rounded bg-paper-deep text-ink-faint text-lg">
+        🛒
+      </div>
+    )
+  }
+
+  return (
+    <img
+      src={url}
+      alt={alt}
+      className="h-10 w-10 object-contain"
+      onError={() => setError(true)}
+    />
+  )
+}
+
+interface WillysItemWithCount {
+  ingredientName: string
+  quantity: number
+  unit: string | null
+  searchQuery: string
+  selected: boolean
+  packageCount: number
+  currentPackageCount: number
+  matchedProduct: {
+    code: string
+    name: string
+    price: string
+    priceValue: number
+    displayVolume: string
+    manufacturer: string
+    imageUrl: string | null
+    outOfStock: boolean
+    savingsAmount: string | null
+  } | null
+  alternativeProducts?: Array<{
+    code: string
+    name: string
+    price: string
+    priceValue: number
+    displayVolume: string
+    manufacturer: string
+    imageUrl: string | null
+    outOfStock: boolean
+    savingsAmount: string | null
+  }>
+}
+
 function WillysCartPreviewModal({
   preview,
   onClose,
@@ -910,14 +971,19 @@ function WillysCartPreviewModal({
 }) {
   const willysMutations = useWillysMutations()
   const pushToast = useToasts((s) => s.push)
-  const [items, setItems] = useState(preview.items)
+  const [items, setItems] = useState<WillysItemWithCount[]>(() =>
+    preview.items.map((item) => ({
+      ...item,
+      currentPackageCount: item.packageCount
+    }))
+  )
   const [status, setStatus] = useState<'preview' | 'adding' | 'success' | 'error'>('preview')
   const [errorMessage, setErrorMessage] = useState('')
 
   const selectedItems = items.filter((i) => i.selected && i.matchedProduct)
   const estimatedTotal = selectedItems.reduce((sum, i) => {
     if (i.matchedProduct) {
-      return sum + i.matchedProduct.priceValue * Math.ceil(i.quantity)
+      return sum + i.matchedProduct.priceValue * i.currentPackageCount
     }
     return sum
   }, 0)
@@ -925,6 +991,16 @@ function WillysCartPreviewModal({
   const toggleItem = (index: number) => {
     setItems((prev) =>
       prev.map((item, i) => (i === index ? { ...item, selected: !item.selected } : item))
+    )
+  }
+
+  const adjustQuantity = (index: number, delta: number) => {
+    setItems((prev) =>
+      prev.map((item, i) => {
+        if (i !== index) return item
+        const newCount = Math.min(Math.max(item.currentPackageCount + delta, 1), 99)
+        return { ...item, currentPackageCount: newCount }
+      })
     )
   }
 
@@ -951,7 +1027,7 @@ function WillysCartPreviewModal({
     try {
       const toAdd = selectedItems.map((item) => ({
         productCode: item.matchedProduct!.code,
-        quantity: Math.ceil(item.quantity)
+        quantity: item.currentPackageCount
       }))
       const result = await willysMutations.addToCart.mutateAsync({ items: toAdd, confirmed: true })
       if (result.success) {
@@ -999,7 +1075,7 @@ function WillysCartPreviewModal({
           </div>
           <div>
             <span className="text-base font-bold">{selectedItems.length} av {items.length} varor valda</span>
-            <p className="text-sm text-ink-faint">Uppskattat pris: {estimatedTotal.toFixed(2)} kr</p>
+            <p className="text-sm text-ink-faint">Uppskattat pris: {formatSwedishPrice(estimatedTotal)}</p>
           </div>
         </div>
 
@@ -1022,23 +1098,53 @@ function WillysCartPreviewModal({
                 <div className="min-w-0 flex-1">
                   <p className="font-semibold">{item.ingredientName}</p>
                   <p className="text-xs text-ink-faint">
-                    Sökt: "{item.searchQuery}" • Antal: {Math.ceil(item.quantity)}
+                    Sökt: "{item.searchQuery}" • Recept: {item.quantity}{item.unit ? ` ${item.unit}` : ' st'}
                   </p>
 
                   {item.matchedProduct ? (
-                    <div className="mt-2 flex items-center gap-2 rounded-lg bg-card p-2">
-                      {item.matchedProduct.imageUrl && (
-                        <img src={item.matchedProduct.imageUrl} alt="" className="h-10 w-10 object-contain" />
-                      )}
-                      <div className="min-w-0 flex-1">
-                        <p className="truncate text-sm font-medium">{item.matchedProduct.name}</p>
-                        <p className="text-xs text-ink-faint">{item.matchedProduct.manufacturer} • {item.matchedProduct.displayVolume}</p>
+                    <div className="mt-2 rounded-lg bg-card p-2">
+                      <div className="flex items-center gap-2">
+                        <WillysProductImage
+                          url={item.matchedProduct.imageUrl}
+                          alt={item.matchedProduct.name}
+                        />
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-medium">{item.matchedProduct.name}</p>
+                          <p className="text-xs text-ink-faint">{item.matchedProduct.manufacturer} • {item.matchedProduct.displayVolume}</p>
+                        </div>
+                        <div className="text-right">
+                          <p className="font-semibold">{item.matchedProduct.price}</p>
+                          {item.matchedProduct.savingsAmount && (
+                            <p className="text-xs text-sage-deep">Spara {item.matchedProduct.savingsAmount}</p>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-right">
-                        <p className="font-semibold">{item.matchedProduct.price}</p>
-                        {item.matchedProduct.savingsAmount && (
-                          <p className="text-xs text-sage-deep">Spara {item.matchedProduct.savingsAmount}</p>
-                        )}
+
+                      <div className="mt-2 flex items-center justify-between border-t border-line pt-2">
+                        <span className="text-xs text-ink-faint">Antal paket:</span>
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => adjustQuantity(index, -1)}
+                            disabled={item.currentPackageCount <= 1}
+                            className="pressable flex h-7 w-7 items-center justify-center rounded-full bg-paper-deep text-sm font-bold hover:bg-line disabled:opacity-30"
+                            aria-label="Minska antal"
+                          >
+                            −
+                          </button>
+                          <span className="min-w-[2rem] text-center font-semibold text-sm">
+                            {item.currentPackageCount}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => adjustQuantity(index, 1)}
+                            disabled={item.currentPackageCount >= 99}
+                            className="pressable flex h-7 w-7 items-center justify-center rounded-full bg-paper-deep text-sm font-bold hover:bg-line disabled:opacity-30"
+                            aria-label="Öka antal"
+                          >
+                            +
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ) : (
@@ -1082,14 +1188,20 @@ function WillysCartPreviewModal({
           <div className="rounded-lg bg-ember-soft/30 p-3 text-sm text-ember-deep">{errorMessage}</div>
         )}
 
-        <div className="flex justify-end gap-2 border-t border-line pt-4">
-          <BigButton variant="ghost" onClick={onClose}>Avbryt</BigButton>
-          <BigButton
-            onClick={handleAddToCart}
-            disabled={selectedItems.length === 0 || status === 'adding'}
-          >
-            {status === 'adding' ? 'Lägger till...' : `Lägg i Willys-varukorgen (${selectedItems.length})`}
-          </BigButton>
+        <div className="flex items-center justify-between border-t border-line pt-4">
+          <div>
+            <p className="text-xs text-ink-faint">Uppskattat pris:</p>
+            <p className="text-lg font-bold">{formatSwedishPrice(estimatedTotal)}</p>
+          </div>
+          <div className="flex gap-2">
+            <BigButton variant="ghost" onClick={onClose}>Avbryt</BigButton>
+            <BigButton
+              onClick={handleAddToCart}
+              disabled={selectedItems.length === 0 || status === 'adding'}
+            >
+              {status === 'adding' ? 'Lägger till...' : `Lägg i Willys-varukorgen (${selectedItems.length})`}
+            </BigButton>
+          </div>
         </div>
       </div>
     </Dialog>
