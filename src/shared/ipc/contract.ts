@@ -457,6 +457,8 @@ export type IpcContract = {
   'mealSync:syncNow': { req: void; res: { changed: boolean } }
   /** Import recipes from Paprika into the local recipe library. */
   'mealSync:importPaprikaRecipes': { req: void; res: { imported: number } }
+  /** Import recipes from Mealie into the local recipe library. */
+  'mealSync:importMealieRecipes': { req: void; res: { imported: number; updated: number } }
 }
 
 export type IpcChannel = keyof IpcContract

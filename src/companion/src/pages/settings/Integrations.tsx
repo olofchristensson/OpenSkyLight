@@ -430,6 +430,17 @@ export function MealieCard() {
     },
     onError: (err: Error) => setNote(err.message)
   })
+  const importRecipes = useMutation({
+    mutationFn: () => rpc('mealSync:importMealieRecipes', undefined),
+    onSuccess: (res) => {
+      const parts = []
+      if (res.imported > 0) parts.push(`${res.imported} new`)
+      if (res.updated > 0) parts.push(`${res.updated} updated`)
+      setNote(parts.length > 0 ? `Imported ${parts.join(', ')} recipes` : 'No new recipes')
+      void queryClient.invalidateQueries({ queryKey: ['recipes'] })
+    },
+    onError: (err: Error) => setNote(err.message)
+  })
   const setMode = useMutation({
     mutationFn: (mode: 'local' | 'mealie' | 'paprika') =>
       rpc('settings:set', { patch: { recipesMode: mode } }),
@@ -463,9 +474,12 @@ export function MealieCard() {
         }}
       />
       {status.data?.mealieConfigured && (
-        <div className="mt-2 flex gap-2">
+        <div className="mt-2 flex flex-wrap gap-2">
           <PrimaryButton onClick={() => sync.mutate()} disabled={sync.isPending}>
-            Sync now
+            Sync meals
+          </PrimaryButton>
+          <PrimaryButton onClick={() => importRecipes.mutate()} disabled={importRecipes.isPending}>
+            Import recipes
           </PrimaryButton>
           {settings.data?.recipesMode !== 'mealie' && (
             <PrimaryButton onClick={() => setMode.mutate('mealie')}>

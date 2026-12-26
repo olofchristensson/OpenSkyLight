@@ -245,6 +245,7 @@ export function buildChannelTable(services: Services, version: string): ChannelT
   handle('mealSync:disconnectPaprika', () => services.mealSync.disconnectPaprika())
   handle('mealSync:syncNow', () => services.mealSync.syncNow())
   handle('mealSync:importPaprikaRecipes', () => services.mealSync.pullPaprikaRecipes())
+  handle('mealSync:importMealieRecipes', () => services.mealSync.pullMealieRecipes())
 
   handle('chores:list', () => services.chores.list())
   handle('chores:create', (req) => services.chores.create(req))

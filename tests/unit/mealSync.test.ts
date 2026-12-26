@@ -7,8 +7,11 @@ import * as schema from '../../src/main/db/schema'
 import type { AppDb } from '../../src/main/db/client'
 import type { SettingsService } from '../../src/main/services/settingsService'
 
-function createTestDb(): AppDb {
+function createTestDb(foreignKeys = true): AppDb {
   const sqlite = new Database(':memory:')
+  if (foreignKeys) {
+    sqlite.pragma('foreign_keys = ON')
+  }
   runMigrations(sqlite)
   const db = drizzle(sqlite, { schema })
   return db as AppDb
@@ -279,6 +282,361 @@ describe('MealSync', () => {
 
       const recipes = db.select().from(schema.recipes).all()
       expect(recipes).toHaveLength(2)
+    })
+  })
+
+  describe('pullMealieRecipes', () => {
+    it('throws when not connected', async () => {
+      await expect(mealSync.pullMealieRecipes()).rejects.toThrow('Mealie is not connected')
+    })
+
+    it('throws when URL not configured', async () => {
+      mealSync.setMealieToken('test-token')
+      await expect(mealSync.pullMealieRecipes()).rejects.toThrow('Mealie URL not configured')
+    })
+
+    it('imports recipes from Mealie with display ingredients', async () => {
+      settings.getAll = () => ({ recipesMode: 'mealie', mealieUrl: 'http://mealie.local' }) as never
+      mealSync = createMealSync(deps)
+      mealSync.setMealieToken('test-token')
+
+      const mockFetch = vi.fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            items: [
+              { slug: 'pasta-alfredo', name: 'Pasta Alfredo' },
+              { slug: 'chicken-soup', name: 'Chicken Soup' }
+            ],
+            total_pages: 1
+          })
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            name: 'Pasta Alfredo',
+            slug: 'pasta-alfredo',
+            recipeIngredient: [
+              { display: '1 lb pasta' },
+              { display: '2 cups cream' }
+            ],
+            recipeInstructions: [
+              { text: 'Boil pasta' },
+              { text: 'Add cream' }
+            ],
+            recipeCategory: [{ name: 'Italian' }],
+            tags: [{ name: 'Quick' }]
+          })
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            name: 'Chicken Soup',
+            slug: 'chicken-soup',
+            recipeIngredient: [
+              { quantity: 1, unit: { name: 'lb' }, food: { name: 'chicken' } },
+              { quantity: 4, unit: { name: 'cups' }, food: { name: 'broth' }, note: 'low sodium' }
+            ],
+            recipeInstructions: [{ text: 'Simmer all ingredients' }],
+            recipeCategory: [],
+            tags: [{ name: 'Comfort Food' }]
+          })
+        })
+      vi.stubGlobal('fetch', mockFetch)
+
+      const result = await mealSync.pullMealieRecipes()
+      expect(result.imported).toBe(2)
+      expect(result.updated).toBe(0)
+
+      const recipes = db.select().from(schema.recipes).all()
+      expect(recipes).toHaveLength(2)
+
+      const pasta = recipes.find((r) => r.title === 'Pasta Alfredo')!
+      expect(JSON.parse(pasta.ingredients!)).toEqual(['1 lb pasta', '2 cups cream'])
+      expect(pasta.instructions).toBe('Boil pasta\nAdd cream')
+      expect(JSON.parse(pasta.tags!)).toEqual(['Italian', 'Quick'])
+
+      const soup = recipes.find((r) => r.title === 'Chicken Soup')!
+      expect(JSON.parse(soup.ingredients!)).toEqual(['1 lb chicken', '4 cups broth (low sodium)'])
+    })
+
+    it('updates existing recipes on re-import', async () => {
+      db.insert(schema.recipes)
+        .values({
+          id: 'existing-pasta',
+          title: 'Pasta Alfredo',
+          ingredients: '["old ingredient"]',
+          createdAt: new Date().toISOString()
+        })
+        .run()
+
+      settings.getAll = () => ({ recipesMode: 'mealie', mealieUrl: 'http://mealie.local' }) as never
+      mealSync = createMealSync(deps)
+      mealSync.setMealieToken('test-token')
+
+      const mockFetch = vi.fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            items: [{ slug: 'pasta-alfredo', name: 'Pasta Alfredo' }],
+            total_pages: 1
+          })
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            name: 'Pasta Alfredo',
+            recipeIngredient: [{ display: 'new ingredient' }],
+            recipeInstructions: [{ text: 'New instructions' }]
+          })
+        })
+      vi.stubGlobal('fetch', mockFetch)
+
+      const result = await mealSync.pullMealieRecipes()
+      expect(result.imported).toBe(0)
+      expect(result.updated).toBe(1)
+
+      const recipes = db.select().from(schema.recipes).all()
+      expect(recipes).toHaveLength(1)
+      expect(JSON.parse(recipes[0].ingredients!)).toEqual(['new ingredient'])
+    })
+
+    it('handles pagination correctly', async () => {
+      settings.getAll = () => ({ recipesMode: 'mealie', mealieUrl: 'http://mealie.local' }) as never
+      mealSync = createMealSync(deps)
+      mealSync.setMealieToken('test-token')
+
+      const mockFetch = vi.fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            items: [{ slug: 'recipe-1', name: 'Recipe 1' }],
+            total_pages: 2
+          })
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            items: [{ slug: 'recipe-2', name: 'Recipe 2' }],
+            total_pages: 2
+          })
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ name: 'Recipe 1', recipeIngredient: [], recipeInstructions: [] })
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({ name: 'Recipe 2', recipeIngredient: [], recipeInstructions: [] })
+        })
+      vi.stubGlobal('fetch', mockFetch)
+
+      const result = await mealSync.pullMealieRecipes()
+      expect(result.imported).toBe(2)
+      expect(mockFetch).toHaveBeenCalledTimes(4)
+    })
+  })
+
+  describe('pullMealie with foreign keys', () => {
+    it('links meal plan entries to local recipes by title', async () => {
+      db.insert(schema.recipes)
+        .values({
+          id: 'local-pasta-id',
+          title: 'Pasta Alfredo',
+          createdAt: new Date().toISOString()
+        })
+        .run()
+
+      settings.getAll = () => ({ recipesMode: 'mealie', mealieUrl: 'http://mealie.local' }) as never
+      mealSync = createMealSync(deps)
+      mealSync.setMealieToken('test-token')
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            items: [
+              {
+                date: '2026-12-27',
+                entryType: 'dinner',
+                recipe: { name: 'Pasta Alfredo', id: 'mealie-external-uuid' }
+              }
+            ]
+          })
+        })
+      )
+
+      const result = await mealSync.pullActive()
+      expect(result).toBe(true)
+
+      const slots = db.select().from(schema.mealSlots).all()
+      expect(slots).toHaveLength(1)
+      expect(slots[0].freeText).toBe('Pasta Alfredo')
+      expect(slots[0].recipeId).toBe('local-pasta-id')
+    })
+
+    it('falls back to null recipeId when recipe not found locally', async () => {
+      settings.getAll = () => ({ recipesMode: 'mealie', mealieUrl: 'http://mealie.local' }) as never
+      mealSync = createMealSync(deps)
+      mealSync.setMealieToken('test-token')
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            items: [
+              {
+                date: '2026-12-27',
+                entryType: 'dinner',
+                recipe: { name: 'Unknown Recipe', id: 'mealie-unknown-uuid' }
+              }
+            ]
+          })
+        })
+      )
+
+      const result = await mealSync.pullActive()
+      expect(result).toBe(true)
+
+      const slots = db.select().from(schema.mealSlots).all()
+      expect(slots).toHaveLength(1)
+      expect(slots[0].freeText).toBe('Unknown Recipe')
+      expect(slots[0].recipeId).toBeNull()
+    })
+
+    it('does not violate foreign key constraint with strict FK enforcement', async () => {
+      const strictDb = createTestDb(true)
+      const strictDeps: MealSyncDeps = {
+        ...deps,
+        db: strictDb
+      }
+      const strictMealSync = createMealSync(strictDeps)
+
+      strictDeps.settings.getAll = () => ({ recipesMode: 'mealie', mealieUrl: 'http://mealie.local' }) as never
+      strictMealSync.setMealieToken('test-token')
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            items: [
+              {
+                date: '2026-12-27',
+                entryType: 'dinner',
+                recipe: { name: 'Recipe Not In Local DB', id: 'external-mealie-uuid-12345' }
+              }
+            ]
+          })
+        })
+      )
+
+      await expect(strictMealSync.pullActive()).resolves.toBe(true)
+
+      const slots = strictDb.select().from(schema.mealSlots).all()
+      expect(slots).toHaveLength(1)
+      expect(slots[0].recipeId).toBeNull()
+    })
+
+    it('links correctly when recipe is imported first then meal synced', async () => {
+      const strictDb = createTestDb(true)
+      const strictSettings = createMockSettings()
+      strictSettings.getAll = () => ({ recipesMode: 'mealie', mealieUrl: 'http://mealie.local' }) as never
+      const strictDeps: MealSyncDeps = {
+        db: strictDb,
+        settings: strictSettings,
+        deviceTz: () => 'America/Los_Angeles',
+        encryptSecret: deps.encryptSecret,
+        decryptSecret: deps.decryptSecret
+      }
+      const strictMealSync = createMealSync(strictDeps)
+      strictMealSync.setMealieToken('test-token')
+
+      const mockFetch = vi.fn()
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            items: [{ slug: 'pasta-alfredo', name: 'Pasta Alfredo' }],
+            total_pages: 1
+          })
+        })
+        .mockResolvedValueOnce({
+          ok: true,
+          json: async () => ({
+            name: 'Pasta Alfredo',
+            recipeIngredient: [{ display: '1 lb pasta' }],
+            recipeInstructions: [{ text: 'Cook it' }]
+          })
+        })
+      vi.stubGlobal('fetch', mockFetch)
+
+      const importResult = await strictMealSync.pullMealieRecipes()
+      expect(importResult.imported).toBe(1)
+
+      const recipes = strictDb.select().from(schema.recipes).all()
+      expect(recipes).toHaveLength(1)
+      const localRecipeId = recipes[0].id
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            items: [
+              {
+                date: '2026-12-27',
+                entryType: 'dinner',
+                recipe: { name: 'Pasta Alfredo', id: 'mealie-external-id' }
+              }
+            ]
+          })
+        })
+      )
+
+      const syncResult = await strictMealSync.pullActive()
+      expect(syncResult).toBe(true)
+
+      const slots = strictDb.select().from(schema.mealSlots).all()
+      expect(slots).toHaveLength(1)
+      expect(slots[0].freeText).toBe('Pasta Alfredo')
+      expect(slots[0].recipeId).toBe(localRecipeId)
+    })
+
+    it('handles case-insensitive recipe title matching', async () => {
+      db.insert(schema.recipes)
+        .values({
+          id: 'local-pasta',
+          title: 'PASTA ALFREDO',
+          createdAt: new Date().toISOString()
+        })
+        .run()
+
+      settings.getAll = () => ({ recipesMode: 'mealie', mealieUrl: 'http://mealie.local' }) as never
+      mealSync = createMealSync(deps)
+      mealSync.setMealieToken('test-token')
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          json: async () => ({
+            items: [
+              {
+                date: '2026-12-27',
+                entryType: 'dinner',
+                recipe: { name: 'pasta alfredo', id: 'mealie-id' }
+              }
+            ]
+          })
+        })
+      )
+
+      await mealSync.pullActive()
+
+      const slots = db.select().from(schema.mealSlots).all()
+      expect(slots[0].recipeId).toBe('local-pasta')
     })
   })
 })

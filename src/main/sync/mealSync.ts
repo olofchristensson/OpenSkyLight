@@ -150,10 +150,15 @@ export function createMealSync(deps: MealSyncDeps) {
       const byKey = new Map(existing.map((r) => [`${r.date}|${r.slot}`, r]))
       const seen = new Set<string>()
 
+      const validRecipeIds = new Set(
+        tx.select({ id: recipes.id }).from(recipes).all().map((r) => r.id)
+      )
+
       for (const [key, meals] of incoming.entries()) {
         seen.add(key)
         const text = meals.map((m) => m.names.join(', ')).join(', ')
-        const recipeId = meals.find((m) => m.recipeId)?.recipeId ?? null
+        const candidateRecipeId = meals.find((m) => m.recipeId)?.recipeId ?? null
+        const recipeId = candidateRecipeId && validRecipeIds.has(candidateRecipeId) ? candidateRecipeId : null
         const row = byKey.get(key)
         if (row) {
           if (row.freeText !== text || row.recipeId !== recipeId) {
@@ -210,6 +215,12 @@ export function createMealSync(deps: MealSyncDeps) {
       items?: { date?: string; entryType?: string; title?: string | null; recipe?: { name?: string | null; id?: string | null } | null }[]
     }
     const items = Array.isArray(json.items) ? json.items : []
+
+    const localRecipesByTitle = new Map(
+      db.select({ id: recipes.id, title: recipes.title }).from(recipes).all()
+        .map((r) => [r.title.toLowerCase(), r.id])
+    )
+
     const grouped = new Map<string, { names: string[]; recipeId?: string }[]>()
 
     for (const item of items) {
@@ -218,9 +229,11 @@ export function createMealSync(deps: MealSyncDeps) {
       const title = (item.recipe?.name || item.title || '').trim()
       if (!date || !MEAL_SLOTS.includes(slot) || !title) continue
 
+      const localRecipeId = localRecipesByTitle.get(title.toLowerCase())
+
       const key = `${date}|${slot}`
       const arr = grouped.get(key) ?? []
-      arr.push({ names: [title], recipeId: item.recipe?.id ?? undefined })
+      arr.push({ names: [title], recipeId: localRecipeId })
       grouped.set(key, arr)
     }
 
@@ -337,6 +350,161 @@ export function createMealSync(deps: MealSyncDeps) {
     return { imported }
   }
 
+  /**
+   * Format a Mealie ingredient object into a display string.
+   * Mealie v1 uses `display` or `note`+`quantity`+`unit`+`food`.
+   */
+  function formatMealieIngredient(ing: {
+    display?: string | null
+    note?: string | null
+    quantity?: number | null
+    unit?: { name?: string | null } | null
+    food?: { name?: string | null } | null
+  }): string | null {
+    if (ing.display?.trim()) return ing.display.trim()
+    const parts: string[] = []
+    if (ing.quantity != null && ing.quantity > 0) parts.push(String(ing.quantity))
+    if (ing.unit?.name?.trim()) parts.push(ing.unit.name.trim())
+    if (ing.food?.name?.trim()) parts.push(ing.food.name.trim())
+    if (ing.note?.trim()) parts.push(`(${ing.note.trim()})`)
+    const result = parts.join(' ').trim()
+    return result || null
+  }
+
+  /**
+   * Fetch recipes from Mealie and upsert them into the local recipes table.
+   * Handles pagination (perPage=500, iterates pages until all fetched).
+   * Deduplicates by title (case-insensitive) — existing recipes are updated,
+   * new ones are inserted.
+   */
+  async function pullMealieRecipes(): Promise<{ imported: number; updated: number }> {
+    const token = getSecret(KEY_MEALIE_TOKEN)
+    if (!token) throw new AppError('NOT_CONFIGURED', 'Mealie is not connected')
+
+    const baseUrl = settings.getAll().mealieUrl.replace(/\/+$/, '')
+    if (!baseUrl) throw new AppError('NOT_CONFIGURED', 'Mealie URL not configured')
+
+    const headers = { Authorization: `Bearer ${token}` }
+    const perPage = 500
+    let page = 1
+    let totalPages = 1
+
+    interface MealieRecipeListItem {
+      slug?: string
+      name?: string
+    }
+    const allSlugs: string[] = []
+
+    while (page <= totalPages) {
+      const listRes = await fetch(`${baseUrl}/api/recipes?perPage=${perPage}&page=${page}`, { headers })
+      if (!listRes.ok) {
+        if (listRes.status === 401) throw new AppError('UNAUTHORIZED', 'Mealie token expired — reconnect in Settings')
+        throw new Error(`Mealie API returned HTTP ${listRes.status}`)
+      }
+      const listJson = (await listRes.json()) as {
+        items?: MealieRecipeListItem[]
+        total?: number
+        total_pages?: number
+      }
+      totalPages = listJson.total_pages ?? 1
+      const items = Array.isArray(listJson.items) ? listJson.items : []
+      for (const item of items) {
+        if (item.slug) allSlugs.push(item.slug)
+      }
+      page++
+    }
+
+    interface MealieRecipeDetail {
+      name?: string | null
+      slug?: string | null
+      description?: string | null
+      recipeYield?: string | null
+      totalTime?: string | null
+      prepTime?: string | null
+      cookTime?: string | null
+      recipeIngredient?: Array<{
+        display?: string | null
+        note?: string | null
+        quantity?: number | null
+        unit?: { name?: string | null } | null
+        food?: { name?: string | null } | null
+      }>
+      recipeInstructions?: Array<{ text?: string | null }>
+      recipeCategory?: Array<{ name?: string | null }>
+      tags?: Array<{ name?: string | null }>
+    }
+
+    const recipeDetails: MealieRecipeDetail[] = []
+    for (const slug of allSlugs) {
+      try {
+        const detailRes = await fetch(`${baseUrl}/api/recipes/${slug}`, { headers })
+        if (detailRes.ok) {
+          const detail = (await detailRes.json()) as MealieRecipeDetail
+          recipeDetails.push(detail)
+        }
+      } catch {
+        // skip individual recipe fetch failures
+      }
+    }
+
+    let imported = 0
+    let updated = 0
+
+    db.transaction((tx) => {
+      const existingRows = tx.select({ id: recipes.id, title: recipes.title }).from(recipes).all()
+      const existingByTitle = new Map(existingRows.map((r) => [r.title.toLowerCase(), r.id]))
+
+      for (const detail of recipeDetails) {
+        const title = (detail.name || '').trim()
+        if (!title) continue
+
+        const ingredients = (detail.recipeIngredient ?? [])
+          .map(formatMealieIngredient)
+          .filter((s): s is string => s !== null)
+
+        const instructions =
+          (detail.recipeInstructions ?? [])
+            .map((step) => step.text?.trim() ?? '')
+            .filter(Boolean)
+            .join('\n') || null
+
+        const tags = [
+          ...(detail.recipeCategory ?? []).map((c) => c.name?.trim()).filter(Boolean),
+          ...(detail.tags ?? []).map((t) => t.name?.trim()).filter(Boolean)
+        ].slice(0, 8) as string[]
+
+        const existingId = existingByTitle.get(title.toLowerCase())
+        if (existingId) {
+          tx.update(recipes)
+            .set({
+              ingredients: JSON.stringify(ingredients),
+              instructions,
+              tags: JSON.stringify(tags)
+            })
+            .where(eq(recipes.id, existingId))
+            .run()
+          updated++
+        } else {
+          const newId = uuidv7()
+          tx.insert(recipes)
+            .values({
+              id: newId,
+              title,
+              ingredients: JSON.stringify(ingredients),
+              instructions,
+              tags: JSON.stringify(tags),
+              createdAt: DateTime.utc().toISO()!
+            })
+            .run()
+          existingByTitle.set(title.toLowerCase(), newId)
+          imported++
+        }
+      }
+    })
+
+    return { imported, updated }
+  }
+
   async function pullActive(): Promise<boolean> {
     const mode = settings.getAll().recipesMode
     try {
@@ -368,6 +536,7 @@ export function createMealSync(deps: MealSyncDeps) {
     getStatus,
     pullActive,
     pullPaprikaRecipes,
+    pullMealieRecipes,
     syncNow
   }
 }
