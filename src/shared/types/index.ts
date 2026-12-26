@@ -913,3 +913,182 @@ export type {
 } from '../groceries/swedishDeals'
 
 export { SWEDISH_CHAINS } from '../groceries/swedishDeals'
+
+/** ===== PHASE 4: MEAL PLANNER TYPES ===== */
+
+/** Day of the week, 0 = Monday, 6 = Sunday (ISO) */
+export type WeekdayIndex = 0 | 1 | 2 | 3 | 4 | 5 | 6
+
+/** Family meal preferences stored in settings */
+export interface MealPreferencesDto {
+  /** Number of adults in the family */
+  adults: number
+  /** Number of children in the family */
+  children: number
+  /** Dietary restrictions/allergies to exclude (e.g., "gluten", "nuts", "dairy") */
+  dietaryRestrictions: string[]
+  /** Weekly budget target in SEK (null = no limit) */
+  weeklyBudgetSek: number | null
+  /** Days that prefer quick weeknight dinners (0=Mon...6=Sun) */
+  quickWeekdayDinners: WeekdayIndex[]
+  /** Max cooking time in minutes for quick dinners */
+  quickDinnerMaxMinutes: number
+  /** LLM API configuration for optional AI-powered planning */
+  aiConfig: MealPlannerAiConfig | null
+}
+
+/** Optional LLM configuration for AI-assisted meal planning */
+export interface MealPlannerAiConfig {
+  endpointUrl: string
+  model: string
+  /** API key stored encrypted; this field is never returned to the client */
+  hasApiKey: boolean
+}
+
+export const DEFAULT_MEAL_PREFERENCES: MealPreferencesDto = {
+  adults: 2,
+  children: 3,
+  dietaryRestrictions: [],
+  weeklyBudgetSek: null,
+  quickWeekdayDinners: [0, 1, 2, 3, 4], // Monday-Friday
+  quickDinnerMaxMinutes: 30,
+  aiConfig: null
+}
+
+/** A planned meal for one slot in the week */
+export interface PlannedMealDto {
+  /** YYYY-MM-DD */
+  date: string
+  slot: MealSlotKind
+  recipeId: string
+  recipeTitle: string
+  /** Estimated cost in SEK for the scaled servings */
+  estimatedCostSek: number | null
+  /** Estimated savings from deals in SEK */
+  dealSavingsSek: number | null
+  /** Deals that apply to this recipe's ingredients */
+  matchedDeals: { ingredientText: string; offerName: string; storeName: string; discountPercent: number | null }[]
+  /** Whether this is a quick dinner suitable for busy weeknights */
+  isQuickMeal: boolean
+  /** Why this recipe was chosen */
+  selectionReason: string
+}
+
+/** A weekly meal plan proposal */
+export interface WeeklyMealPlanDto {
+  /** ISO week start date (Monday) */
+  weekStart: string
+  meals: PlannedMealDto[]
+  /** Total estimated cost for all meals */
+  totalEstimatedCostSek: number | null
+  /** Total estimated savings from deals */
+  totalDealSavingsSek: number | null
+  /** Number of pantry items used */
+  pantryItemsUsed: number
+  /** Whether AI was used to generate this plan */
+  aiGenerated: boolean
+  /** AI explanation if applicable */
+  aiExplanation: string | null
+  /** Errors or warnings during generation */
+  warnings: string[]
+}
+
+/** Request to generate a weekly meal plan */
+export interface GenerateMealPlanRequest {
+  /** ISO date of week start (Monday) */
+  weekStart: string
+  /** Which slots to plan (e.g., just dinners or all meals) */
+  slots: MealSlotKind[]
+  /** Specific days to skip (YYYY-MM-DD) */
+  skipDates?: string[]
+  /** Use AI if configured */
+  useAi?: boolean
+}
+
+/** Request to swap a single meal in a plan */
+export interface SwapMealRequest {
+  /** Current recipe to replace */
+  currentRecipeId: string
+  date: string
+  slot: MealSlotKind
+  /** Tags/criteria to filter alternatives */
+  preferQuick?: boolean
+  /** Exclude these recipe IDs */
+  excludeRecipeIds?: string[]
+}
+
+/** Aggregated shopping list item with aisle grouping */
+export interface AggregatedShoppingItem {
+  name: string
+  quantity: number
+  unit: string | null
+  /** Swedish store department/aisle */
+  aisle: SwedishAisle
+  /** Source recipes that need this ingredient */
+  fromRecipes: string[]
+  /** Whether this is already in the pantry (and excluded) */
+  inPantry: boolean
+  /** Matching deal if any */
+  matchedDeal: { storeName: string; priceText: string; discountPercent: number | null } | null
+}
+
+/** Swedish store department/aisle categories */
+export type SwedishAisle =
+  | 'frukt-gront' // Frukt & Grönt
+  | 'mejeri' // Mejeri
+  | 'kott-fisk' // Kött & Fisk
+  | 'torrvaror' // Torrvaror
+  | 'frys' // Frys
+  | 'brod' // Bröd
+  | 'skafferi' // Skafferi/Konserver
+  | 'kryddor' // Kryddor & Såser
+  | 'dryck' // Dryck
+  | 'ovrigt' // Övrigt
+
+export const SWEDISH_AISLE_LABELS: Record<SwedishAisle, string> = {
+  'frukt-gront': 'Frukt & Grönt',
+  mejeri: 'Mejeri',
+  'kott-fisk': 'Kött & Fisk',
+  torrvaror: 'Torrvaror',
+  frys: 'Frys',
+  brod: 'Bröd',
+  skafferi: 'Skafferi & Konserver',
+  kryddor: 'Kryddor & Såser',
+  dryck: 'Dryck',
+  ovrigt: 'Övrigt'
+}
+
+/** Grouped shopping list ready for export */
+export interface GroupedShoppingList {
+  items: AggregatedShoppingItem[]
+  /** Items grouped by aisle, sorted in store-walking order */
+  byAisle: { aisle: SwedishAisle; label: string; items: AggregatedShoppingItem[] }[]
+  /** Total items (excluding pantry items) */
+  totalItems: number
+  /** Items excluded because they're in pantry */
+  pantryExcluded: number
+  /** Estimated total cost in SEK */
+  estimatedTotalSek: number | null
+}
+
+/** Store export configuration */
+export interface StoreExportConfig {
+  /** Which store to target (willys, coop, ica, etc.) */
+  storeId: string
+  /** Whether the user has credentials configured for this store */
+  hasCredentials: boolean
+  /** Whether cart export is enabled for this store */
+  cartExportEnabled: boolean
+}
+
+/** Store cart export preview */
+export interface StoreCartPreview {
+  storeId: string
+  storeName: string
+  /** Items that will be added to cart */
+  items: { name: string; quantity: number; searchQuery: string }[]
+  /** Items that couldn't be matched to store products */
+  unmatchedItems: string[]
+  /** Requires explicit confirmation before sending */
+  requiresConfirmation: true
+}

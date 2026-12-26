@@ -561,6 +561,86 @@ export const paprikaConnectSchema = z.object({
   password: z.string().min(1).max(200)
 })
 
+/** ===== PHASE 4: MEAL PLANNER SCHEMAS ===== */
+
+export const mealPreferencesSchema = z.object({
+  adults: z.number().int().min(1).max(20).optional(),
+  children: z.number().int().min(0).max(20).optional(),
+  dietaryRestrictions: z.array(z.string().trim().min(1).max(60)).max(20).optional(),
+  weeklyBudgetSek: z.number().int().min(0).max(100000).nullable().optional(),
+  quickWeekdayDinners: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+  quickDinnerMaxMinutes: z.number().int().min(10).max(180).optional(),
+  aiConfig: z.object({
+    endpointUrl: z.string().trim().min(8).max(2000),
+    model: z.string().trim().min(1).max(200),
+    hasApiKey: z.boolean()
+  }).nullable().optional()
+})
+
+export const mealPlannerAiConfigSchema = z.object({
+  endpointUrl: z.string().trim().min(8).max(2000),
+  model: z.string().trim().min(1).max(200),
+  apiKey: z.string().min(1).max(400)
+})
+
+export const generateMealPlanSchema = z.object({
+  weekStart: isoDate,
+  slots: z.array(z.enum(['breakfast', 'lunch', 'dinner', 'snack'])).min(1).max(4),
+  skipDates: z.array(isoDate).max(7).optional(),
+  useAi: z.boolean().optional()
+})
+
+export const swapMealSchema = z.object({
+  currentRecipeId: id,
+  date: isoDate,
+  slot: z.enum(['breakfast', 'lunch', 'dinner', 'snack']),
+  preferQuick: z.boolean().optional(),
+  excludeRecipeIds: z.array(id).max(50).optional()
+})
+
+export const aggregateShoppingListSchema = z.object({
+  recipeIds: z.array(id).min(1).max(50)
+})
+
+export const copyShoppingListSchema = z.object({
+  recipeIds: z.array(id).min(1).max(50),
+  format: z.enum(['text', 'markdown', 'csv', 'json'])
+})
+
+export const storeExportConfigSchema = z.object({
+  storeId: z.enum(['willys', 'coop', 'ica', 'hemkop']),
+  credentials: z.object({
+    username: z.string().trim().max(200).optional(),
+    password: z.string().max(400).optional(),
+    email: z.string().trim().email().max(200).optional(),
+    storeCode: z.string().trim().max(50).optional()
+  }).nullable()
+})
+
+export const enableStoreExportSchema = z.object({
+  storeId: z.enum(['willys', 'coop', 'ica', 'hemkop']),
+  enabled: z.boolean()
+})
+
+export const prepareCartPreviewSchema = z.object({
+  storeId: z.enum(['willys', 'coop', 'ica', 'hemkop']),
+  recipeIds: z.array(id).min(1).max(50)
+})
+
+export const executeCartExportSchema = z.object({
+  storeId: z.enum(['willys', 'coop', 'ica', 'hemkop']),
+  confirmed: z.boolean()
+})
+
+export const approveMealPlanSchema = z.object({
+  weekStart: isoDate,
+  meals: z.array(z.object({
+    date: isoDate,
+    slot: z.enum(['breakfast', 'lunch', 'dinner', 'snack']),
+    recipeId: id
+  })).min(1).max(28)
+})
+
 export const pinVerifySchema = z.object({ pin: z.string().regex(/^\d{4,8}$/) })
 
 export const idleReportSchema = z.object({ seconds: z.number().int().min(0).max(7 * 24 * 3600) })

@@ -52,6 +52,8 @@ import { createMealSync } from './sync/mealSync'
 import { createGroceriesService } from './services/groceriesService'
 import { createReceiptService } from './services/receiptService'
 import { createGroceryDealsService } from './services/groceryDealsService'
+import { createMealPlannerService } from './services/mealPlannerService'
+import { createStoreExportService } from './services/storeExportService'
 
 // Test harnesses point this at a temp dir so smoke runs never touch real data
 if (process.env.OSL_USER_DATA) {
@@ -194,6 +196,8 @@ app.whenReady().then(() => {
     const groceriesService = createGroceriesService(db)
     const receiptService = createReceiptService({ rootDir: app.getPath('userData'), db })
     const groceryDealsService = createGroceryDealsService(db, settings)
+    const mealPlannerService = createMealPlannerService(db, settings, groceryDealsService)
+    const storeExportService = createStoreExportService(settings)
     const peopleService = createPeopleService(db)
     const eventService = createEventService(db)
     const calendarService = createCalendarService(db)
@@ -335,7 +339,9 @@ app.whenReady().then(() => {
       groceries: groceriesService,
       receipts: receiptService,
       deals: groceryDealsService,
-      mealSync
+      mealSync,
+      mealPlanner: mealPlannerService,
+      storeExport: storeExportService
     }
     channelTable = buildChannelTable(services, app.getVersion())
     registerIpcHandlers(services, channelTable)

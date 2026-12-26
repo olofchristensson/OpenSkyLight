@@ -234,5 +234,21 @@ export const CHANNELS: Record<IpcChannel, ChannelMeta> = {
   'mealSync:disconnectPaprika': { schema: null, parentGated: true },
   'mealSync:syncNow': { schema: null },
   'mealSync:importPaprikaRecipes': { schema: null, parentGated: true, domain: 'recipes' },
-  'mealSync:importMealieRecipes': { schema: null, parentGated: true, domain: 'recipes' }
+  'mealSync:importMealieRecipes': { schema: null, parentGated: true, domain: 'recipes' },
+
+  /** ===== PHASE 4: MEAL PLANNER CHANNELS ===== */
+  'mealPlanner:getPreferences': { schema: null },
+  'mealPlanner:setPreferences': { schema: s.mealPreferencesSchema, parentGated: true, domain: 'meals' },
+  'mealPlanner:setAiConfig': { schema: s.mealPlannerAiConfigSchema, parentGated: true },
+  'mealPlanner:clearAiConfig': { schema: null, parentGated: true },
+  'mealPlanner:generatePlan': { schema: s.generateMealPlanSchema },
+  'mealPlanner:swapMeal': { schema: s.swapMealSchema },
+  'mealPlanner:aggregateList': { schema: s.aggregateShoppingListSchema },
+  'mealPlanner:approvePlan': { schema: s.approveMealPlanSchema, domain: 'meals' },
+  'storeExport:getConfigs': { schema: null },
+  'storeExport:setCredentials': { schema: s.storeExportConfigSchema, parentGated: true },
+  'storeExport:enable': { schema: s.enableStoreExportSchema, parentGated: true },
+  'storeExport:copyList': { schema: s.copyShoppingListSchema },
+  'storeExport:preparePreview': { schema: s.prepareCartPreviewSchema },
+  'storeExport:execute': { schema: s.executeCartExportSchema, parentGated: true }
 }
