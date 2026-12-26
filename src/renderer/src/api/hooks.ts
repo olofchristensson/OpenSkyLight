@@ -785,6 +785,40 @@ export function useStoreExportMutations() {
   }
 }
 
+/** ===== WILLYS INTEGRATION HOOKS ===== */
+
+export function useWillysMutations() {
+  const keys = [['storeExportConfigs'], ['willysCart']]
+  return {
+    setCredentials: useInvalidatingMutation(
+      (input: { personnummer: string; password: string }) =>
+        ipcInvoke('willys:setCredentials', input),
+      keys
+    ),
+    clearCredentials: useInvalidatingMutation(
+      () => ipcInvoke('willys:clearCredentials', undefined),
+      keys
+    ),
+    testLogin: useMutation({
+      mutationFn: () => ipcInvoke('willys:testLogin', undefined)
+    }),
+    prepareCart: useMutation({
+      mutationFn: (input: { ingredients: Array<{ name: string; quantity: number; unit: string | null }> }) =>
+        ipcInvoke('willys:prepareCart', input)
+    }),
+    addToCart: useMutation({
+      mutationFn: (input: { items: Array<{ productCode: string; quantity: number }>; confirmed: boolean }) =>
+        ipcInvoke('willys:addToCart', input)
+    }),
+    getCart: useMutation({
+      mutationFn: () => ipcInvoke('willys:getCart', undefined)
+    }),
+    clearCart: useMutation({
+      mutationFn: () => ipcInvoke('willys:clearCart', undefined)
+    })
+  }
+}
+
 /** Refetch when the main process announces data changes (sync engine, other windows). */
 export function usePushInvalidation(): void {
   const queryClient = useQueryClient()

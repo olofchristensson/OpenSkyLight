@@ -103,7 +103,9 @@ describe('backup validation', () => {
         meal_slot_people: [],
         chore_links: [],
         pantry_items: [],
-        shopping_items: []
+        shopping_items: [],
+        swedish_stores: [],
+        swedish_offers: []
       },
       settings: { weekStartsOn: 0 }
     }

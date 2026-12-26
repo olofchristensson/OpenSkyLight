@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import type { AiEventDraft, CalendarDto, ChoreDto, PersonDto, PersonRole, RecurrenceInput, RecipeDto, RewardDto, StoreSearchResult } from '@shared/types'
+import type { AiEventDraft, CalendarDto, ChoreDto, MealPreferencesDto, PersonDto, PersonRole, RecurrenceInput, RecipeDto, RewardDto, StoreSearchResult, WeekdayIndex } from '@shared/types'
 import { PERSON_COLORS, SWEDISH_CHAINS } from '@shared/types'
 import { describeRecurrence } from '@shared/recurrence/build'
 import { UnifiSection } from './UnifiSection'
@@ -43,7 +43,11 @@ import {
   useAppInfo,
   useDealsState,
   useDealsSettings,
-  useDealsMutations
+  useDealsMutations,
+  useStoreExportConfigs,
+  useWillysMutations,
+  useMealPreferences,
+  useMealPlannerMutations
 } from '../../api/hooks'
 import { PinDialog } from '../../components/PinDialog'
 import { TimeField } from '../../components/DateTimePickers'
@@ -1007,6 +1011,8 @@ function MealsTab() {
       </Dialog>
 
       <DealsSection />
+      <WillysSection />
+      <FamilyPreferencesSection />
     </div>
   )
 }
@@ -1163,6 +1169,426 @@ function DealsSection() {
         </p>
       )}
     </div>
+  )
+}
+
+const WEEKDAY_LABELS: Record<WeekdayIndex, string> = {
+  0: 'Mån',
+  1: 'Tis',
+  2: 'Ons',
+  3: 'Tor',
+  4: 'Fre',
+  5: 'Lör',
+  6: 'Sön'
+}
+
+const COMMON_ALLERGIES = ['Gluten', 'Laktos', 'Nötter', 'Ägg', 'Skaldjur', 'Soja', 'Fisk']
+
+function WillysSection() {
+  const queryClient = useQueryClient()
+  const { data: configs } = useStoreExportConfigs()
+  const willysMutations = useWillysMutations()
+  const pushToast = useToasts((s) => s.push)
+
+  const [personnummer, setPersonnummer] = useState('')
+  const [password, setPassword] = useState('')
+  const [testStatus, setTestStatus] = useState<'idle' | 'testing' | 'success' | 'error'>('idle')
+  const [testMessage, setTestMessage] = useState('')
+
+  const willysConfig = configs?.find((c) => c.storeId === 'willys')
+  const hasCredentials = willysConfig?.hasCredentials ?? false
+  const isEnabled = willysConfig?.cartExportEnabled ?? false
+
+  const handleSaveCredentials = async () => {
+    if (!personnummer.trim() || !password.trim()) return
+    try {
+      await willysMutations.setCredentials.mutateAsync({ personnummer: personnummer.trim(), password })
+      queryClient.invalidateQueries({ queryKey: ['storeExportConfigs'] })
+      setPersonnummer('')
+      setPassword('')
+      setTestStatus('idle')
+      pushToast('Inloggningsuppgifter sparade')
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Kunde inte spara')
+    }
+  }
+
+  const handleClearCredentials = async () => {
+    try {
+      await willysMutations.clearCredentials.mutateAsync(undefined)
+      queryClient.invalidateQueries({ queryKey: ['storeExportConfigs'] })
+      setTestStatus('idle')
+      setTestMessage('')
+      pushToast('Inloggningsuppgifter borttagna')
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Kunde inte ta bort')
+    }
+  }
+
+  const handleTestLogin = async () => {
+    setTestStatus('testing')
+    try {
+      const result = await willysMutations.testLogin.mutateAsync()
+      if (result.success) {
+        setTestStatus('success')
+        setTestMessage(`Inloggad som ${result.name}`)
+      } else {
+        setTestStatus('error')
+        setTestMessage(result.error ?? 'Inloggning misslyckades')
+      }
+    } catch (err) {
+      setTestStatus('error')
+      setTestMessage(err instanceof Error ? err.message : 'Okänt fel')
+    }
+  }
+
+  const handleToggleExport = async (enabled: boolean) => {
+    try {
+      await ipcInvoke('storeExport:enable', { storeId: 'willys', enabled })
+      queryClient.invalidateQueries({ queryKey: ['storeExportConfigs'] })
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Kunde inte ändra')
+    }
+  }
+
+  return (
+    <div>
+      <FieldLabel>Willys</FieldLabel>
+      <p className="mb-3 text-sm font-semibold text-ink-faint">
+        Logga in med ditt Willys-konto för att lägga varor direkt i varukorgen.
+      </p>
+      <div className="rounded-2xl bg-paper-deep/50 p-4">
+        {hasCredentials ? (
+          <>
+            <div className="mb-3 flex items-center gap-2 rounded-lg bg-sage-deep/20 p-3">
+              <span className="text-sage-deep">✓</span>
+              <span className="flex-1 text-sm font-semibold text-sage-deep">
+                Inloggningsuppgifter sparade
+              </span>
+              <BigButton variant="ghost" onClick={handleClearCredentials}>Ta bort</BigButton>
+            </div>
+
+            <div className="mb-3 flex flex-wrap items-center gap-3">
+              <BigButton
+                variant="ghost"
+                onClick={handleTestLogin}
+                disabled={testStatus === 'testing'}
+              >
+                {testStatus === 'testing' ? 'Testar...' : 'Testa inloggning'}
+              </BigButton>
+              <div className="flex items-center gap-2">
+                <span className="text-sm font-bold">Aktiverad:</span>
+                <Toggle checked={isEnabled} onChange={handleToggleExport} />
+              </div>
+            </div>
+
+            {testMessage && (
+              <p className={`text-sm font-semibold ${
+                testStatus === 'success' ? 'text-sage-deep' : testStatus === 'error' ? 'text-ember-deep' : 'text-ink-faint'
+              }`}>
+                {testMessage}
+              </p>
+            )}
+          </>
+        ) : (
+          <div className="flex flex-col gap-3">
+            <OskInput
+              value={personnummer}
+              onChange={setPersonnummer}
+              placeholder="Personnummer (ÅÅÅÅMMDDXXXX)"
+            />
+            <OskInput
+              value={password}
+              onChange={setPassword}
+              placeholder="Lösenord"
+            />
+            <BigButton
+              onClick={handleSaveCredentials}
+              disabled={!personnummer.trim() || !password.trim() || willysMutations.setCredentials.isPending}
+            >
+              {willysMutations.setCredentials.isPending ? 'Sparar...' : 'Spara inloggningsuppgifter'}
+            </BigButton>
+            <p className="text-xs font-semibold text-ink-faint">
+              Dina uppgifter lagras säkert och krypterat lokalt på din enhet.
+            </p>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+
+function FamilyPreferencesSection() {
+  const { data: prefs } = useMealPreferences()
+  const mutations = useMealPlannerMutations()
+  const pushToast = useToasts((s) => s.push)
+
+  const [adults, setAdults] = useState('')
+  const [children, setChildren] = useState('')
+  const [budget, setBudget] = useState('')
+  const [maxMinutes, setMaxMinutes] = useState('')
+  const [newRestriction, setNewRestriction] = useState('')
+
+  const [aiUrl, setAiUrl] = useState('')
+  const [aiModel, setAiModel] = useState('')
+  const [aiKey, setAiKey] = useState('')
+  const [aiSaving, setAiSaving] = useState(false)
+
+  if (!prefs) return null
+
+  const handleSaveFamily = () => {
+    const patch: Partial<MealPreferencesDto> = {}
+    if (adults) patch.adults = parseInt(adults, 10) || 2
+    if (children) patch.children = parseInt(children, 10) || 0
+    if (budget) patch.weeklyBudgetSek = parseInt(budget, 10) || null
+    if (maxMinutes) patch.quickDinnerMaxMinutes = parseInt(maxMinutes, 10) || 30
+    mutations.setPreferences.mutate(patch)
+    setAdults('')
+    setChildren('')
+    setBudget('')
+    setMaxMinutes('')
+    pushToast('Sparat')
+  }
+
+  const toggleQuickDay = (day: WeekdayIndex) => {
+    const current = prefs.quickWeekdayDinners
+    const updated = current.includes(day)
+      ? current.filter((d) => d !== day)
+      : [...current, day].sort()
+    mutations.setPreferences.mutate({ quickWeekdayDinners: updated as WeekdayIndex[] })
+  }
+
+  const toggleRestriction = (restriction: string) => {
+    const current = prefs.dietaryRestrictions
+    const lower = restriction.toLowerCase()
+    const updated = current.map((r) => r.toLowerCase()).includes(lower)
+      ? current.filter((r) => r.toLowerCase() !== lower)
+      : [...current, restriction]
+    mutations.setPreferences.mutate({ dietaryRestrictions: updated })
+  }
+
+  const addCustomRestriction = () => {
+    if (!newRestriction.trim()) return
+    const restriction = newRestriction.trim()
+    if (!prefs.dietaryRestrictions.map((r) => r.toLowerCase()).includes(restriction.toLowerCase())) {
+      mutations.setPreferences.mutate({
+        dietaryRestrictions: [...prefs.dietaryRestrictions, restriction]
+      })
+    }
+    setNewRestriction('')
+  }
+
+  const handleSaveAiConfig = async () => {
+    if (!aiUrl.trim() || !aiModel.trim() || !aiKey.trim()) {
+      pushToast('Fyll i alla AI-fält')
+      return
+    }
+    setAiSaving(true)
+    try {
+      await mutations.setAiConfig.mutateAsync({
+        endpointUrl: aiUrl.trim(),
+        model: aiModel.trim(),
+        apiKey: aiKey.trim()
+      })
+      pushToast('AI-konfiguration sparad')
+      setAiKey('')
+    } catch (err) {
+      pushToast(err instanceof Error ? err.message : 'Misslyckades')
+    } finally {
+      setAiSaving(false)
+    }
+  }
+
+  const handleClearAiConfig = async () => {
+    await mutations.clearAiConfig.mutateAsync(undefined)
+    setAiUrl('')
+    setAiModel('')
+    setAiKey('')
+    pushToast('AI-konfiguration borttagen')
+  }
+
+  return (
+    <>
+      <div>
+        <FieldLabel>Familjestorlek</FieldLabel>
+        <p className="mb-3 text-sm font-semibold text-ink-faint">
+          Antal vuxna och barn påverkar hur mycket av varje rätt som behövs.
+        </p>
+        <div className="rounded-2xl bg-paper-deep/50 p-4">
+          <div className="flex flex-wrap gap-4">
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-bold">Vuxna:</span>
+              <OskInput
+                value={adults || String(prefs.adults)}
+                onChange={setAdults}
+                placeholder={String(prefs.adults)}
+                className="w-16"
+              />
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="text-sm font-bold">Barn:</span>
+              <OskInput
+                value={children || String(prefs.children)}
+                onChange={setChildren}
+                placeholder={String(prefs.children)}
+                className="w-16"
+              />
+            </div>
+          </div>
+          <div className="mt-3">
+            <BigButton onClick={handleSaveFamily}>Spara</BigButton>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <FieldLabel>Allergier och kostrestriktioner</FieldLabel>
+        <p className="mb-3 text-sm font-semibold text-ink-faint">
+          Recept som innehåller dessa ingredienser utesluts från veckomenyförslag.
+        </p>
+        <div className="rounded-2xl bg-paper-deep/50 p-4">
+          <div className="flex flex-wrap gap-2">
+            {COMMON_ALLERGIES.map((allergy) => {
+              const active = prefs.dietaryRestrictions.map((r) => r.toLowerCase()).includes(allergy.toLowerCase())
+              return (
+                <button
+                  key={allergy}
+                  type="button"
+                  onClick={() => toggleRestriction(allergy)}
+                  className={`pressable rounded-full px-3 py-1 text-sm font-bold ${
+                    active ? 'bg-ember text-white' : 'bg-paper-deep text-ink-soft'
+                  }`}
+                >
+                  {active && '✓ '}{allergy}
+                </button>
+              )
+            })}
+          </div>
+          <div className="mt-3 flex gap-2">
+            <OskInput
+              value={newRestriction}
+              onChange={setNewRestriction}
+              placeholder="Annan allergi..."
+              className="flex-1"
+            />
+            <BigButton variant="ghost" onClick={addCustomRestriction}>Lägg till</BigButton>
+          </div>
+          {prefs.dietaryRestrictions.filter(
+            (r) => !COMMON_ALLERGIES.map((a) => a.toLowerCase()).includes(r.toLowerCase())
+          ).length > 0 && (
+            <div className="mt-2 flex flex-wrap gap-1">
+              {prefs.dietaryRestrictions
+                .filter((r) => !COMMON_ALLERGIES.map((a) => a.toLowerCase()).includes(r.toLowerCase()))
+                .map((r) => (
+                  <button
+                    key={r}
+                    type="button"
+                    onClick={() => toggleRestriction(r)}
+                    className="pressable rounded-full bg-ember px-2 py-0.5 text-xs font-bold text-white"
+                  >
+                    ✓ {r} ✕
+                  </button>
+                ))}
+            </div>
+          )}
+        </div>
+      </div>
+
+      <div>
+        <FieldLabel>Snabbmiddagar</FieldLabel>
+        <p className="mb-3 text-sm font-semibold text-ink-faint">
+          Vilka dagar föredrar ni snabba middagar (max {prefs.quickDinnerMaxMinutes} min)?
+        </p>
+        <div className="rounded-2xl bg-paper-deep/50 p-4">
+          <div className="flex flex-wrap gap-2">
+            {([0, 1, 2, 3, 4, 5, 6] as WeekdayIndex[]).map((day) => {
+              const active = prefs.quickWeekdayDinners.includes(day)
+              return (
+                <button
+                  key={day}
+                  type="button"
+                  onClick={() => toggleQuickDay(day)}
+                  className={`pressable rounded-lg px-3 py-2 text-sm font-bold ${
+                    active ? 'bg-ember text-white' : 'bg-paper-deep text-ink-soft'
+                  }`}
+                >
+                  {WEEKDAY_LABELS[day]}
+                </button>
+              )
+            })}
+          </div>
+          <div className="mt-3 flex items-center gap-2">
+            <span className="text-sm font-bold">Max tillagningstid:</span>
+            <OskInput
+              value={maxMinutes || String(prefs.quickDinnerMaxMinutes)}
+              onChange={setMaxMinutes}
+              placeholder="30"
+              className="w-16"
+            />
+            <span className="text-sm font-semibold text-ink-faint">minuter</span>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <FieldLabel>Veckobudget (valfritt)</FieldLabel>
+        <p className="mb-3 text-sm font-semibold text-ink-faint">
+          Sätt en ungefärlig budget för veckans matinköp.
+        </p>
+        <div className="rounded-2xl bg-paper-deep/50 p-4">
+          <div className="flex items-center gap-2">
+            <OskInput
+              value={budget || (prefs.weeklyBudgetSek ? String(prefs.weeklyBudgetSek) : '')}
+              onChange={setBudget}
+              placeholder="Ingen gräns"
+              className="w-32"
+            />
+            <span className="text-sm font-semibold text-ink-faint">kr/vecka</span>
+          </div>
+        </div>
+      </div>
+
+      <div>
+        <FieldLabel>AI-assisterad planering (valfritt)</FieldLabel>
+        <p className="mb-3 text-sm font-semibold text-ink-faint">
+          Konfigurera en LLM API (OpenAI, Anthropic, xAI, etc.) för kreativa menyförslag.
+          Planeringen fungerar utan AI — detta är helt valfritt.
+        </p>
+        <div className="rounded-2xl bg-paper-deep/50 p-4">
+          {prefs.aiConfig?.hasApiKey ? (
+            <div>
+              <p className="mb-2 text-sm font-bold text-sage-deep">
+                ✓ AI konfigurerad: {prefs.aiConfig.model} @ {prefs.aiConfig.endpointUrl}
+              </p>
+              <BigButton variant="ghost" onClick={handleClearAiConfig}>
+                Ta bort AI-konfiguration
+              </BigButton>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-3">
+              <OskInput
+                value={aiUrl}
+                onChange={setAiUrl}
+                placeholder="https://api.openai.com/v1"
+              />
+              <OskInput
+                value={aiModel}
+                onChange={setAiModel}
+                placeholder="gpt-4o-mini"
+              />
+              <OskInput
+                value={aiKey}
+                onChange={setAiKey}
+                placeholder="API-nyckel"
+              />
+              <BigButton onClick={handleSaveAiConfig} disabled={aiSaving}>
+                {aiSaving ? 'Sparar...' : 'Spara AI-konfiguration'}
+              </BigButton>
+            </div>
+          )}
+        </div>
+      </div>
+    </>
   )
 }
 
