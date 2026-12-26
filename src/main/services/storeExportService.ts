@@ -26,6 +26,7 @@ import {
   searchAndMatchProducts,
   type WillysCart
 } from './willysClient'
+import { normalizeWillysImageUrl } from '@shared/groceries/willysUtils'
 
 const STORE_CREDS_PREFIX = 'storeExport.'
 
@@ -212,6 +213,7 @@ export function createStoreExportService(settings: SettingsService) {
       unit: item.unit,
       searchQuery: item.searchQuery,
       selected: item.selected,
+      packageCount: item.packageCount,
       matchedProduct: item.matchedProduct
         ? {
             code: item.matchedProduct.code,
@@ -220,7 +222,7 @@ export function createStoreExportService(settings: SettingsService) {
             priceValue: item.matchedProduct.priceValue,
             displayVolume: item.matchedProduct.displayVolume,
             manufacturer: item.matchedProduct.manufacturer,
-            imageUrl: item.matchedProduct.image?.url ?? null,
+            imageUrl: normalizeWillysImageUrl(item.matchedProduct.image?.url),
             outOfStock: item.matchedProduct.outOfStock,
             savingsAmount: item.matchedProduct.savingsAmount
           }
@@ -232,7 +234,7 @@ export function createStoreExportService(settings: SettingsService) {
         priceValue: p.priceValue,
         displayVolume: p.displayVolume,
         manufacturer: p.manufacturer,
-        imageUrl: p.image?.url ?? null,
+        imageUrl: normalizeWillysImageUrl(p.image?.url),
         outOfStock: p.outOfStock,
         savingsAmount: p.savingsAmount
       }))

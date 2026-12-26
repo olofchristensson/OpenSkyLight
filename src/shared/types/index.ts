@@ -1123,6 +1123,8 @@ export interface WillysCartItemDto {
   selected: boolean
   matchedProduct: WillysProductDto | null
   alternativeProducts?: WillysProductDto[]
+  /** Calculated number of packages to buy based on ingredient amount vs product size */
+  packageCount: number
 }
 
 /** Willys cart preview with matched products */

@@ -7,6 +7,7 @@
  * No external CLI dependencies - runs directly in Node.js.
  */
 import { randomBytes, pbkdf2Sync, createCipheriv } from 'node:crypto'
+import { computePackageCount, cleanSearchQuery } from '@shared/groceries/willysUtils'
 
 const WILLYS_BASE_URL = 'https://www.willys.se'
 const DEFAULT_STORE_ID = '2110'
@@ -300,6 +301,8 @@ export interface WillysCartPreviewItem {
   searchQuery: string
   selected: boolean
   alternativeProducts?: WillysProduct[]
+  /** Calculated number of packages to buy based on ingredient amount vs product size */
+  packageCount: number
 }
 
 export interface WillysCartPreview {
@@ -318,13 +321,7 @@ export async function searchAndMatchProducts(
   let estimatedTotal = 0
 
   for (const ingredient of ingredients) {
-    const searchQuery = ingredient.name
-      .toLowerCase()
-      .replace(/\d+\s*(g|kg|ml|l|dl|cl|st|msk|tsk)\b/gi, '')
-      .trim()
-      .split(' ')
-      .slice(0, 3)
-      .join(' ')
+    const searchQuery = cleanSearchQuery(ingredient.name)
 
     try {
       const result = await client.search(searchQuery, 0, 5)
@@ -333,6 +330,12 @@ export async function searchAndMatchProducts(
         const bestMatch = result.results[0]
         const alternatives = result.results.slice(1, 4)
 
+        const packageCount = computePackageCount(
+          ingredient.quantity,
+          ingredient.unit,
+          bestMatch.displayVolume
+        )
+
         items.push({
           ingredientName: ingredient.name,
           quantity: ingredient.quantity,
@@ -340,10 +343,11 @@ export async function searchAndMatchProducts(
           matchedProduct: bestMatch,
           searchQuery,
           selected: true,
-          alternativeProducts: alternatives
+          alternativeProducts: alternatives,
+          packageCount
         })
 
-        estimatedTotal += bestMatch.priceValue * Math.ceil(ingredient.quantity)
+        estimatedTotal += bestMatch.priceValue * packageCount
       } else {
         items.push({
           ingredientName: ingredient.name,
@@ -351,7 +355,8 @@ export async function searchAndMatchProducts(
           unit: ingredient.unit,
           matchedProduct: null,
           searchQuery,
-          selected: false
+          selected: false,
+          packageCount: 1
         })
         unmatchedItems.push(ingredient.name)
       }
@@ -362,7 +367,8 @@ export async function searchAndMatchProducts(
         unit: ingredient.unit,
         matchedProduct: null,
         searchQuery,
-        selected: false
+        selected: false,
+        packageCount: 1
       })
       unmatchedItems.push(ingredient.name)
     }
