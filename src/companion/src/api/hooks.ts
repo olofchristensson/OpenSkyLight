@@ -240,7 +240,9 @@ export function useGroceriesMutations() {
       (input: Parameters<typeof rpc<'groceries:applyReceipt'>>[1]) => rpc('groceries:applyReceipt', input),
       keys
     ),
-    receiptDetail: useMutation({ mutationFn: (scanId: string) => rpc('groceries:receiptDetail', { scanId }) })
+    receiptDetail: useMutation({ mutationFn: (scanId: string) => rpc('groceries:receiptDetail', { scanId }) }),
+    copyList: useMutation({ mutationFn: (format: 'text' | 'csv') => rpc('groceries:copyList', { format }) }),
+    openFrys: useMutation({ mutationFn: (query?: string) => rpc('groceries:openFrys', { query }) })
   }
 }
 
