@@ -47,6 +47,7 @@ import type { CompanionServer } from '../companion/companionServer'
 import { broadcast } from './bus'
 import type { GroceriesService } from '../services/groceriesService'
 import type { ReceiptService } from '../services/receiptService'
+import type { GroceryDealsService } from '../services/groceryDealsService'
 
 export interface Services {
   settings: SettingsService
@@ -85,6 +86,7 @@ export interface Services {
   companion: CompanionServer
   groceries: GroceriesService
   receipts: ReceiptService
+  deals: GroceryDealsService
 }
 
 interface ChannelEntry {
@@ -494,6 +496,25 @@ export function buildChannelTable(services: Services, version: string): ChannelT
   handle('auth:verifyPin', (req) => ({ valid: services.auth.verifyPin(req.pin) }))
   handle('auth:setPin', (req) => services.auth.setPin(req.pin))
   handle('auth:lock', () => services.auth.lock())
+
+  handle('deals:getState', () => services.deals.getState())
+  handle('deals:getSettings', () => services.deals.getSettings())
+  handle('deals:setSettings', (req) => services.deals.setSettings(req.patch))
+  handle('deals:searchStores', (req) => services.deals.searchStores(req.postalCode, req.limit))
+  handle('deals:addStore', (req) => services.deals.addStore(req))
+  handle('deals:removeStore', (req) => services.deals.removeStore(req.storeId))
+  handle('deals:toggleStore', (req) => services.deals.toggleStore(req.storeId, req.enabled))
+  handle('deals:refreshNow', () => services.deals.refreshAllStores())
+  handle('deals:getOffers', (req) => services.deals.getOffers(req))
+  handle('deals:getCategories', () => services.deals.getCategories())
+  handle('deals:matchRecipes', () => {
+    const recipes = services.recipeLibrary.list().map((r) => ({
+      id: r.id,
+      title: r.title,
+      ingredients: r.ingredients
+    }))
+    return services.deals.matchRecipes(recipes)
+  })
 
   return table
 }

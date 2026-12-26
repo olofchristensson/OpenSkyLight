@@ -330,3 +330,65 @@ export function usePeopleMutations() {
     )
   }
 }
+
+export function useDealsState() {
+  return useQuery({ queryKey: ['dealsState'], queryFn: () => rpc('deals:getState', undefined), ...LIVE })
+}
+
+export function useDealsSettings() {
+  return useQuery({ queryKey: ['dealsSettings'], queryFn: () => rpc('deals:getSettings', undefined), ...LIVE })
+}
+
+export function useDealsOffers(opts?: { storeIds?: string[]; categories?: string[]; search?: string }) {
+  return useQuery({
+    queryKey: ['dealsOffers', opts?.storeIds, opts?.categories, opts?.search],
+    queryFn: () => rpc('deals:getOffers', opts ?? {}),
+    ...LIVE
+  })
+}
+
+export function useDealsCategories() {
+  return useQuery({
+    queryKey: ['dealsCategories'],
+    queryFn: () => rpc('deals:getCategories', undefined),
+    ...LIVE
+  })
+}
+
+export function useMatchedRecipes() {
+  return useQuery({
+    queryKey: ['matchedRecipes'],
+    queryFn: () => rpc('deals:matchRecipes', undefined),
+    ...LIVE
+  })
+}
+
+export function useDealsMutations() {
+  const keys = [['dealsState'], ['dealsOffers'], ['dealsCategories'], ['matchedRecipes']]
+  return {
+    setSettings: useInvalidatingMutation(
+      (patch: Parameters<typeof rpc<'deals:setSettings'>>[1]['patch']) =>
+        rpc('deals:setSettings', { patch }),
+      [['dealsSettings']]
+    ),
+    searchStores: useMutation({
+      mutationFn: (params: { postalCode: string; limit?: number }) =>
+        rpc('deals:searchStores', params)
+    }),
+    addStore: useInvalidatingMutation(
+      (store: Parameters<typeof rpc<'deals:addStore'>>[1]) =>
+        rpc('deals:addStore', store),
+      keys
+    ),
+    removeStore: useInvalidatingMutation(
+      (storeId: string) => rpc('deals:removeStore', { storeId }),
+      keys
+    ),
+    toggleStore: useInvalidatingMutation(
+      (params: { storeId: string; enabled: boolean }) =>
+        rpc('deals:toggleStore', params),
+      keys
+    ),
+    refreshNow: useInvalidatingMutation(() => rpc('deals:refreshNow', undefined), keys)
+  }
+}

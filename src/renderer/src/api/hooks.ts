@@ -601,6 +601,67 @@ export function useCompanionMutations() {
   }
 }
 
+export function useDealsState() {
+  return useQuery({ queryKey: ['dealsState'], queryFn: () => ipcInvoke('deals:getState', undefined) })
+}
+
+export function useDealsSettings() {
+  return useQuery({ queryKey: ['dealsSettings'], queryFn: () => ipcInvoke('deals:getSettings', undefined) })
+}
+
+export function useDealsOffers(opts?: { storeIds?: string[]; categories?: string[]; search?: string }) {
+  return useQuery({
+    queryKey: ['dealsOffers', opts?.storeIds, opts?.categories, opts?.search],
+    queryFn: () => ipcInvoke('deals:getOffers', opts ?? {})
+  })
+}
+
+export function useDealsCategories() {
+  return useQuery({
+    queryKey: ['dealsCategories'],
+    queryFn: () => ipcInvoke('deals:getCategories', undefined)
+  })
+}
+
+export function useMatchedRecipes() {
+  return useQuery({
+    queryKey: ['matchedRecipes'],
+    queryFn: () => ipcInvoke('deals:matchRecipes', undefined)
+  })
+}
+
+export function useDealsMutations() {
+  const keys = [['dealsState'], ['dealsOffers'], ['dealsCategories'], ['matchedRecipes']]
+  const pushToast = useToasts((s) => s.push)
+  return {
+    setSettings: useInvalidatingMutation(
+      (patch: Parameters<typeof ipcInvoke<'deals:setSettings'>>[1]['patch']) =>
+        ipcInvoke('deals:setSettings', { patch }),
+      [['dealsSettings']]
+    ),
+    searchStores: useMutation({
+      mutationFn: (params: { postalCode: string; limit?: number }) =>
+        ipcInvoke('deals:searchStores', params),
+      onError: (err: Error) => pushToast(err.message)
+    }),
+    addStore: useInvalidatingMutation(
+      (store: Parameters<typeof ipcInvoke<'deals:addStore'>>[1]) =>
+        ipcInvoke('deals:addStore', store),
+      keys
+    ),
+    removeStore: useInvalidatingMutation(
+      (storeId: string) => ipcInvoke('deals:removeStore', { storeId }),
+      keys
+    ),
+    toggleStore: useInvalidatingMutation(
+      (params: { storeId: string; enabled: boolean }) =>
+        ipcInvoke('deals:toggleStore', params),
+      keys
+    ),
+    refreshNow: useInvalidatingMutation(() => ipcInvoke('deals:refreshNow', undefined), keys)
+  }
+}
+
 /** Refetch when the main process announces data changes (sync engine, other windows). */
 export function usePushInvalidation(): void {
   const queryClient = useQueryClient()
@@ -636,6 +697,12 @@ export function usePushInvalidation(): void {
         // parity with the local mutation path, which invalidates both keys
         void queryClient.invalidateQueries({ queryKey: ['recipes'] })
         void queryClient.invalidateQueries({ queryKey: ['meals'] })
+      }
+      if (domain === 'deals') {
+        void queryClient.invalidateQueries({ queryKey: ['dealsState'] })
+        void queryClient.invalidateQueries({ queryKey: ['dealsOffers'] })
+        void queryClient.invalidateQueries({ queryKey: ['dealsCategories'] })
+        void queryClient.invalidateQueries({ queryKey: ['matchedRecipes'] })
       }
     })
     const offStatus = window.osl.on('push:syncStatus', () => {

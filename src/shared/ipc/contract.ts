@@ -7,6 +7,12 @@ import type {
   CalendarCreateInput,
   CalendarDto,
   CalendarUpdateInput,
+  DealsSettingsDto,
+  DealsStateDto,
+  GroceryOffer,
+  RecipeDealScore,
+  StoreSearchResult,
+  SwedishStore,
   CountdownDto,
   ChoreCreateInput,
   ChoreDto,
@@ -419,6 +425,22 @@ export type IpcContract = {
       }[]
     }
   }
+
+  /** Swedish grocery deals from Matpriskollen */
+  'deals:getState': { req: void; res: DealsStateDto }
+  'deals:getSettings': { req: void; res: DealsSettingsDto }
+  'deals:setSettings': { req: { patch: Partial<DealsSettingsDto> }; res: DealsSettingsDto }
+  'deals:searchStores': { req: { postalCode: string; limit?: number }; res: StoreSearchResult[] }
+  'deals:addStore': { req: StoreSearchResult; res: SwedishStore }
+  'deals:removeStore': { req: { storeId: string }; res: void }
+  'deals:toggleStore': { req: { storeId: string; enabled: boolean }; res: SwedishStore }
+  'deals:refreshNow': { req: void; res: { refreshed: number; errors: string[] } }
+  'deals:getOffers': {
+    req: { storeIds?: string[]; categories?: string[]; search?: string }
+    res: GroceryOffer[]
+  }
+  'deals:getCategories': { req: void; res: { name: string; count: number }[] }
+  'deals:matchRecipes': { req: void; res: RecipeDealScore[] }
 }
 
 export type IpcChannel = keyof IpcContract
@@ -463,7 +485,8 @@ export const ALLOWED_CHANNEL_PREFIXES = [
   'birdnet:',
   'messages:',
   'reminders:',
-  'assistant:'
+  'assistant:',
+  'deals:'
 ] as const
 
 /** Envelope used for every invoke result so errors cross the bridge cleanly. */

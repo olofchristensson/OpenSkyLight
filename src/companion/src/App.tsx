@@ -6,6 +6,7 @@ import { MealsPage } from './pages/MealsPage'
 import { ChoresPage } from './pages/ChoresPage'
 import { CalendarPage } from './pages/CalendarPage'
 import { GroceriesPage } from './pages/GroceriesPage'
+import { DealsPage } from './pages/DealsPage'
 import { RecipesPage } from './pages/RecipesPage'
 import { MessagesPage } from './pages/MessagesPage'
 import { SettingsPage } from './pages/SettingsPage'
@@ -51,6 +52,7 @@ export default function App() {
           {tab === 'chores' && <ChoresPage />}
           {tab === 'calendar' && <CalendarPage />}
           {tab === 'groceries' && <GroceriesPage />}
+          {tab === 'deals' && <DealsPage />}
           {tab === 'recipes' && <RecipesPage />}
           {tab === 'messages' && <MessagesPage />}
           {tab === 'settings' && <SettingsPage />}

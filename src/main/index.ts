@@ -50,6 +50,7 @@ import { createIcsSync } from './sync/icsSync'
 import { createSyncManager } from './sync/scheduler'
 import { createGroceriesService } from './services/groceriesService'
 import { createReceiptService } from './services/receiptService'
+import { createGroceryDealsService } from './services/groceryDealsService'
 
 // Test harnesses point this at a temp dir so smoke runs never touch real data
 if (process.env.OSL_USER_DATA) {
@@ -169,6 +170,7 @@ app.whenReady().then(() => {
 
     const groceriesService = createGroceriesService(db)
     const receiptService = createReceiptService({ rootDir: app.getPath('userData'), db })
+    const groceryDealsService = createGroceryDealsService(db, settings)
     const peopleService = createPeopleService(db)
     const eventService = createEventService(db)
     const calendarService = createCalendarService(db)
@@ -308,7 +310,8 @@ app.whenReady().then(() => {
       birdnet: createBirdNetService(),
       companion,
       groceries: groceriesService,
-      receipts: receiptService
+      receipts: receiptService,
+      deals: groceryDealsService
     }
     channelTable = buildChannelTable(services, app.getVersion())
     registerIpcHandlers(services, channelTable)

@@ -39,6 +39,7 @@ import { createBackupService } from '../main/services/backupService'
 import { createAiScanService } from '../main/services/aiScanService'
 import { createRecipeService } from '../main/services/recipeService'
 import { createGroceriesService } from '../main/services/groceriesService'
+import { createGroceryDealsService } from '../main/services/groceryDealsService'
 import { createReceiptService } from '../main/services/receiptService'
 import { AppError } from '../main/services/errors'
 import { createBirdNetService } from '../main/services/birdnetService'
@@ -122,6 +123,7 @@ const doorbellService = createDoorbellService({
   port: () => companion.boundPort() ?? settings.getAll().companion.port
 })
 const groceriesService = createGroceriesService(db)
+const dealsService = createGroceryDealsService(db, settings)
 const receiptService = createReceiptService({ rootDir: dataDir, db })
 const kiosk = createKiosk({
   settings,
@@ -277,6 +279,7 @@ const services: Services = {
   birdnet: createBirdNetService(),
   companion,
   groceries: groceriesService,
+  deals: dealsService,
   receipts: receiptService
 }
 channelTable = buildChannelTable(services, version)
