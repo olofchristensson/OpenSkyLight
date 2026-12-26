@@ -1,19 +1,23 @@
 import { useCallback, useRef, type PointerEvent } from 'react'
 import { DateTime } from 'luxon'
 import { eachDay } from '@shared/dates'
-import { useEventMutations } from '../../api/hooks'
+import { useEventMutations, useWeather } from '../../api/hooks'
 import { useUi, ZONE } from '../../stores/uiStore'
 import { occurrenceColor } from '../../lib/colors'
 import { isToday, textOn } from '../../lib/format'
 import { useCalendarData, useViewRange } from './useCalendarData'
 import { useEventDrag } from './useEventDrag'
 import { useToasts } from '../../stores/toastStore'
+import { ChoreProgressPills } from './ChoreProgressPills'
+import { weatherIcon } from '../weather/WeatherHeader'
+import type { WeatherDaily } from '@shared/types'
 
 const MAX_PILLS = 3
 
 export function MonthView() {
   const range = useViewRange()
   const { byDay, peopleById, calendarsById } = useCalendarData(range)
+  const { data: weather } = useWeather()
   const focusedDate = useUi((s) => s.focusedDate)
   const setFocusedDate = useUi((s) => s.setFocusedDate)
   const setView = useUi((s) => s.setView)
@@ -21,6 +25,13 @@ export function MonthView() {
   const focusedMonth = DateTime.fromISO(focusedDate, { zone: ZONE }).month
   const eventMutations = useEventMutations()
   const pushToast = useToasts((s) => s.push)
+
+  const weatherByDate = new Map<string, WeatherDaily>()
+  if (weather?.daily) {
+    for (const d of weather.daily) {
+      weatherByDate.set(d.date, d)
+    }
+  }
 
   const dayRefs = useRef<Map<string, HTMLElement | null>>(new Map())
 
@@ -95,6 +106,9 @@ export function MonthView() {
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
     >
+      <div className="shrink-0 pb-2">
+        <ChoreProgressPills />
+      </div>
       <div className="grid grid-cols-7 gap-x-2 pb-1">
         {days.slice(0, 7).map((d) => (
           <div key={d.toISODate()} className="px-2 text-sm font-extrabold uppercase text-ink-faint">
@@ -114,6 +128,8 @@ export function MonthView() {
             ? DateTime.fromISO(dragging.occ.start, { zone: 'utc' }).setZone(ZONE).toISODate()
             : null
           const isOriginalDay = key === originalDateKey
+          const dayWeather = weatherByDate.get(key)
+          const WeatherIcon = dayWeather ? weatherIcon(dayWeather.code, true) : null
 
           return (
             <button
@@ -126,13 +142,21 @@ export function MonthView() {
               } ${isDropTarget && !isOriginalDay ? 'ring-2 ring-ember bg-ember/10' : ''}`}
               style={{ animationDelay: `${Math.min(i * 12, 400)}ms` }}
             >
-              <span
-                className={`mb-1 flex h-8 w-8 items-center justify-center rounded-full font-display text-lg ${
-                  today ? 'bg-ember text-white' : inMonth ? 'text-ink' : 'text-ink-faint'
-                }`}
-              >
-                {day.day}
-              </span>
+              <div className="mb-1 flex items-center justify-between">
+                <span
+                  className={`flex h-8 w-8 items-center justify-center rounded-full font-display text-lg ${
+                    today ? 'bg-ember text-white' : inMonth ? 'text-ink' : 'text-ink-faint'
+                  }`}
+                >
+                  {day.day}
+                </span>
+                {WeatherIcon && dayWeather && (
+                  <div className="flex items-center gap-0.5">
+                    <WeatherIcon size={12} className="text-ember-deep" />
+                    <span className="text-[9px] font-bold text-ink-faint">{dayWeather.high}°</span>
+                  </div>
+                )}
+              </div>
               <span className="flex min-h-0 flex-col gap-1 overflow-hidden">
                 {occurrences.slice(0, MAX_PILLS).map((occ) => {
                   const color = occurrenceColor(occ, peopleById, calendarsById)
@@ -148,7 +172,7 @@ export function MonthView() {
                       style={{
                         ...(occ.allDay
                           ? { backgroundColor: color, color: textOn(color) }
-                          : { backgroundColor: 'transparent', color: 'var(--color-ink)', borderLeft: `3px solid ${color}` }),
+                          : { backgroundColor: `${color}20`, color: 'var(--color-ink)', borderLeft: `3px solid ${color}` }),
                         ...dragStyle
                       }}
                       onPointerDown={(e) => {

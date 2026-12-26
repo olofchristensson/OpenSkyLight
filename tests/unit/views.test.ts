@@ -7,6 +7,7 @@ import type { CalendarViewKind } from '@shared/types'
 // disappearing from the header.
 const EVERY_SCREEN: CalendarViewKind[] = [
   'home',
+  'schedule',
   'day',
   'week',
   'month',
@@ -24,7 +25,7 @@ const EVERY_SCREEN: CalendarViewKind[] = [
 describe('the view table', () => {
   it('holds one row per screen, in the order the switcher shows them', () => {
     expect(VIEWS.map((v) => v.value)).toEqual(EVERY_SCREEN)
-    expect(CALENDAR_VIEWS.map((v) => v.value)).toEqual(['home', 'day', 'week', 'month', 'agenda'])
+    expect(CALENDAR_VIEWS.map((v) => v.value)).toEqual(['home', 'schedule', 'day', 'week', 'month', 'agenda'])
     expect(HOUSE_VIEWS.map((v) => v.value)).toEqual([
       'chores',
       'tasks',
@@ -57,6 +58,7 @@ describe('the view table', () => {
     expect(viewMovement('chores')).toBe('day')
     expect(viewMovement('month')).toBe('month')
     expect(viewMovement('week')).toBe('week')
+    expect(viewMovement('schedule')).toBe('week')
     // agenda reads as a week that starts where the focus is
     expect(viewMovement('agenda')).toBe('week')
     // and these have no period to move at all
@@ -65,6 +67,7 @@ describe('the view table', () => {
       expect(viewHasPeriod(view)).toBe(false)
     }
     expect(viewHasPeriod('chores')).toBe(true)
+    expect(viewHasPeriod('schedule')).toBe(true)
   })
 
   it('labels a screen by its row, and refuses one it has no row for', () => {

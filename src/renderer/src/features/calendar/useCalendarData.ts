@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { DateTime } from 'luxon'
-import { agendaRange, dayRange, monthGridRange, weekRange, type DateRange } from '@shared/dates'
+import { agendaRange, dayRange, monthGridRange, weekRange, scheduleRange, type DateRange } from '@shared/dates'
 import type { CalendarDto, OccurrenceDto, PersonDto } from '@shared/types'
 import { useCalendars, useOccurrences, usePeople, useSettings } from '../../api/hooks'
 import { useUi, ZONE } from '../../stores/uiStore'
@@ -11,10 +11,16 @@ export function useWeekStartsOn(): 0 | 1 {
   return settings?.weekStartsOn ?? 0
 }
 
+export function useScheduleDays(): 3 | 5 | 7 {
+  const { data: settings } = useSettings()
+  return settings?.scheduleDays ?? 5
+}
+
 export function useViewRange(): DateRange {
   const view = useUi((s) => s.view)
   const focusedDate = useUi((s) => s.focusedDate)
   const weekStartsOn = useWeekStartsOn()
+  const scheduleDays = useScheduleDays()
   return useMemo(() => {
     switch (view) {
       case 'day':
@@ -23,10 +29,12 @@ export function useViewRange(): DateRange {
         return monthGridRange(focusedDate, ZONE, weekStartsOn)
       case 'agenda':
         return agendaRange(focusedDate, ZONE)
+      case 'schedule':
+        return scheduleRange(focusedDate, ZONE, weekStartsOn, scheduleDays)
       default:
         return weekRange(focusedDate, ZONE, weekStartsOn)
     }
-  }, [view, focusedDate, weekStartsOn])
+  }, [view, focusedDate, weekStartsOn, scheduleDays])
 }
 
 export interface CalendarData {

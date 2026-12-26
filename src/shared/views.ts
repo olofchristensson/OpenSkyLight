@@ -31,6 +31,7 @@ export interface ViewEntry {
  */
 export const VIEWS: readonly ViewEntry[] = [
   { value: 'home', label: 'Home', group: 'calendar', movement: 'none' },
+  { value: 'schedule', label: 'Schedule', group: 'calendar', movement: 'week' },
   { value: 'day', label: 'Day', group: 'calendar', movement: 'day' },
   { value: 'week', label: 'Week', group: 'calendar', movement: 'week' },
   { value: 'month', label: 'Month', group: 'calendar', movement: 'month' },

@@ -202,6 +202,7 @@ export type CalendarViewKind =
   | 'week'
   | 'month'
   | 'agenda'
+  | 'schedule'
   | 'chores'
   | 'tasks'
   | 'lists'
@@ -773,6 +774,12 @@ export interface AppSettings {
   recipesMode: RecipesMode
   /** Mealie server URL for meal-plan sync */
   mealieUrl: string
+  /** Schedule view: how many days to show (3, 5, or 7) */
+  scheduleDays: 3 | 5 | 7
+  /** Schedule view: pixels per hour (zoom level) */
+  scheduleHourHeight: number
+  /** Week view: use 2-row layout (Mon-Thu / Fri-Sun+Next) */
+  weekTwoRow: boolean
 }
 
 import { DEFAULT_HOME_LAYOUT } from '../home'
@@ -804,7 +811,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   routinesDisplay: 'all',
   groceries: { storeBaseUrl: DEFAULT_STORE_BASE_URL },
   recipesMode: 'local',
-  mealieUrl: ''
+  mealieUrl: '',
+  scheduleDays: 5,
+  scheduleHourHeight: 60,
+  weekTwoRow: false
 }
 
 /** Touch-friendly person color palette (Skylight-style) */

@@ -51,6 +51,15 @@ export function agendaRange(dateIso: string, zone: string, days = 14): DateRange
   return { start: isoUtc(d), end: isoUtc(d.plus({ days })) }
 }
 
+/** Schedule view: starts at the week start, shows `days` days (3, 5, or 7) */
+export function scheduleRange(dateIso: string, zone: string, weekStartsOn: 0 | 1, days: 3 | 5 | 7): DateRange {
+  const d = DateTime.fromISO(dateIso, { zone }).startOf('day')
+  const target = weekStartsOn === 0 ? 7 : 1
+  let start = d
+  while (start.weekday !== target) start = start.minus({ days: 1 })
+  return { start: isoUtc(start), end: isoUtc(start.plus({ days })) }
+}
+
 export function eachDay(range: DateRange, zone: string): DateTime[] {
   const out: DateTime[] = []
   let cur = DateTime.fromISO(range.start, { zone: 'utc' }).setZone(zone)
