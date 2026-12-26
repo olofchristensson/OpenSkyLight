@@ -294,7 +294,7 @@ describe('searchAndMatchProducts', () => {
     expect(preview.items[0].alternativeProducts?.[0].code).toBe('MILK002')
   })
 
-  it('calculates estimated total', async () => {
+  it('calculates estimated total using package count', async () => {
     mockFetch.mockResolvedValue(
       createMockResponse({
         results: [
@@ -308,7 +308,62 @@ describe('searchAndMatchProducts', () => {
       { name: 'Mjölk', quantity: 3, unit: 'l' }
     ])
 
+    expect(preview.items[0].packageCount).toBe(3)
     expect(preview.estimatedTotal).toBe(15.9 * 3)
+  })
+
+  it('computes package count based on ingredient vs product size', async () => {
+    mockFetch.mockResolvedValue(
+      createMockResponse({
+        results: [
+          { name: 'Köttfärs', code: 'BEEF001', price: '89,90 kr', priceValue: 89.9, displayVolume: '500 g', manufacturer: 'Scan', image: null, outOfStock: false, potentialPromotions: [], savingsAmount: null }
+        ],
+        pagination: { pageSize: 5, currentPage: 0, numberOfPages: 1, totalNumberOfResults: 1 }
+      })
+    )
+
+    const preview = await searchAndMatchProducts(client, [
+      { name: 'köttfärs', quantity: 800, unit: 'g' }
+    ])
+
+    expect(preview.items[0].packageCount).toBe(2)
+    expect(preview.estimatedTotal).toBe(89.9 * 2)
+  })
+
+  it('defaults package count to 1 for incompatible units', async () => {
+    mockFetch.mockResolvedValue(
+      createMockResponse({
+        results: [
+          { name: 'Senap', code: 'MUSTARD001', price: '13,50 kr', priceValue: 13.5, displayVolume: '220 g', manufacturer: 'Slotts', image: null, outOfStock: false, potentialPromotions: [], savingsAmount: null }
+        ],
+        pagination: { pageSize: 5, currentPage: 0, numberOfPages: 1, totalNumberOfResults: 1 }
+      })
+    )
+
+    const preview = await searchAndMatchProducts(client, [
+      { name: 'senap', quantity: 2, unit: 'msk' }
+    ])
+
+    expect(preview.items[0].packageCount).toBe(1)
+    expect(preview.estimatedTotal).toBe(13.5)
+  })
+
+  it('clamps package count to prevent absurd totals', async () => {
+    mockFetch.mockResolvedValue(
+      createMockResponse({
+        results: [
+          { name: 'Sardeller', code: 'FISH001', price: '32,90 kr', priceValue: 32.9, displayVolume: '80 g', manufacturer: 'Zeta', image: null, outOfStock: false, potentialPromotions: [], savingsAmount: null }
+        ],
+        pagination: { pageSize: 5, currentPage: 0, numberOfPages: 1, totalNumberOfResults: 1 }
+      })
+    )
+
+    const preview = await searchAndMatchProducts(client, [
+      { name: 'sardeller', quantity: 500, unit: 'g' }
+    ])
+
+    expect(preview.items[0].packageCount).toBe(7)
+    expect(preview.estimatedTotal).toBeLessThan(300)
   })
 })
 
