@@ -16,7 +16,8 @@ import {
   PlusIcon,
   TrashIcon,
   XIcon,
-  CalendarPlusIcon
+  CalendarPlusIcon,
+  TagIcon
 } from '../../components/icons'
 import { useToasts } from '../../stores/toastStore'
 import { useUi } from '../../stores/uiStore'
@@ -832,6 +833,7 @@ export function RecipesView() {
   const [search, setSearch] = useState('')
   const cookRecipeId = useUi((s) => s.cookRecipeId)
   const clearCookRecipe = useUi((s) => s.clearCookRecipe)
+  const navigateToGroceries = useUi((s) => s.navigateToGroceries)
 
   // Another screen (e.g. a meal slot) asked us to open a recipe in Cook Mode.
   useEffect(() => {
@@ -884,6 +886,11 @@ export function RecipesView() {
           placeholder="Search recipes…"
           className="w-64"
         />
+        <BigButton variant="ghost" onClick={() => navigateToGroceries('fynd')}>
+          <span className="flex items-center gap-2">
+            <TagIcon size={20} /> Fynd
+          </span>
+        </BigButton>
         <BigButton variant="ghost" onClick={() => setPlannerOpen(true)}>
           <span className="flex items-center gap-2">
             <CalendarPlusIcon size={20} /> Föreslå veckomeny

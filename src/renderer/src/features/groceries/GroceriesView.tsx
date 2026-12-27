@@ -9,6 +9,7 @@ import { SWEDISH_CHAINS } from '@shared/types'
 import { useGroceries, useGroceriesMutations, useReceipts, useSettings, useDealsOffers, useDealsState, useDealsCategories, useMatchedRecipes, useStoreExportConfigs, useWillysMutations, useRecipes } from '../../api/hooks'
 import { ipcInvoke } from '../../api/client'
 import { useToasts } from '../../stores/toastStore'
+import { useUi, type GroceriesTab } from '../../stores/uiStore'
 import { BigButton, Dialog, FieldLabel, IconButton, SegmentedControl } from '../../components/ui'
 import { OskInput } from '../../components/Osk'
 import {
@@ -1222,12 +1223,21 @@ export function GroceriesView() {
   const mutations = useGroceriesMutations()
   const willysMutations = useWillysMutations()
   const pushToast = useToasts((s) => s.push)
-  const [tab, setTab] = useState<'order' | 'pantry' | 'receipts' | 'fynd'>('order')
+  const groceriesTab = useUi((s) => s.groceriesTab)
+  const clearGroceriesTab = useUi((s) => s.clearGroceriesTab)
+  const [tab, setTab] = useState<GroceriesTab>('order')
   const [listening, setListening] = useState(false)
   const [transcript, setTranscript] = useState('')
   const [willysPreview, setWillysPreview] = useState<WillysCartPreviewDto | null>(null)
   const [loadingWillys, setLoadingWillys] = useState(false)
   const voiceRef = useRef(createVoiceController())
+
+  useEffect(() => {
+    if (groceriesTab) {
+      setTab(groceriesTab)
+      clearGroceriesTab()
+    }
+  }, [groceriesTab, clearGroceriesTab])
 
   const pantry = state?.pantry ?? []
   const shopping = state?.shopping ?? []

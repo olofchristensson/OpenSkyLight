@@ -7,6 +7,7 @@ import {
   ClipboardIcon,
   StarIcon,
   UtensilsIcon,
+  ShoppingBagIcon,
   ListIcon,
   BedIcon,
   BotIcon,
@@ -39,6 +40,7 @@ const SIDEBAR_ITEMS: SidebarItem[] = [
   { id: 'chores', icon: ClipboardIcon, label: 'Tasks' },
   { id: 'rewards', icon: StarIcon, label: 'Rewards' },
   { id: 'recipes', icon: UtensilsIcon, label: 'Meals' },
+  { id: 'groceries', icon: ShoppingBagIcon, label: 'Groceries' },
   { id: 'lists', icon: ListIcon, label: 'Lists' },
   { id: 'reminders', icon: BedIcon, label: 'Sleep' },
   { id: 'assistant', icon: BotIcon, label: 'Assistant' }

@@ -10,6 +10,8 @@ export type EditorState =
   | { mode: 'create'; date: string }
   | { mode: 'edit'; occurrence: OccurrenceDto }
 
+export type GroceriesTab = 'order' | 'pantry' | 'receipts' | 'fynd'
+
 interface UiState {
   view: CalendarViewKind
   /** YYYY-MM-DD in the device zone */
@@ -19,6 +21,8 @@ interface UiState {
   settingsOpen: boolean
   /** When set, the Recipes view opens this recipe in Cook Mode, then clears it. */
   cookRecipeId: string | null
+  /** When set, the Groceries view opens to this tab, then clears it. */
+  groceriesTab: GroceriesTab | null
 
   setView(view: CalendarViewKind): void
   setFocusedDate(date: string): void
@@ -35,6 +39,9 @@ interface UiState {
   /** Jump to a recipe's Cook Mode from anywhere (e.g. a meal slot). */
   openCookMode(recipeId: string): void
   clearCookRecipe(): void
+  /** Navigate to the Groceries view with a specific tab selected. */
+  navigateToGroceries(tab?: GroceriesTab): void
+  clearGroceriesTab(): void
 }
 
 const today = (): string => DateTime.now().setZone(ZONE).toISODate()!
@@ -46,6 +53,7 @@ export const useUi = create<UiState>((set, get) => ({
   editor: { mode: 'closed' },
   settingsOpen: false,
   cookRecipeId: null,
+  groceriesTab: null,
 
   setView: (view) => set({ view }),
   setFocusedDate: (focusedDate) => set({ focusedDate }),
@@ -78,5 +86,7 @@ export const useUi = create<UiState>((set, get) => ({
   closeEditor: () => set({ editor: { mode: 'closed' } }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
   openCookMode: (recipeId) => set({ view: 'recipes', cookRecipeId: recipeId }),
-  clearCookRecipe: () => set({ cookRecipeId: null })
+  clearCookRecipe: () => set({ cookRecipeId: null }),
+  navigateToGroceries: (tab) => set({ view: 'groceries', groceriesTab: tab ?? 'order' }),
+  clearGroceriesTab: () => set({ groceriesTab: null })
 }))
